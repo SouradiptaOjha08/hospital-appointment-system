@@ -4,6 +4,8 @@ spring:
     url: jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/appointment_db
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  flyway:
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
 
 logging:
   structured:

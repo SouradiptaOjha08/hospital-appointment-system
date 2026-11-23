@@ -12,10 +12,86 @@ spring:
     open-in-view: false      # no lazy loading in controllers; transactions end in the service layer
     hibernate:
       ddl-auto: validate     # Flyway creates the schema; Hibernate only checks it matches the entities
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC     # store audit timestamps in UTC, whatever the server's time zone
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP   # java.time.Instant -> DATETIME(6) column, in UTC (time_zone above)
+          # Pass LocalDate/LocalTime/LocalDateTime straight to the JDBC driver (no time-zone shifting
+          # of wall-clock values such as slot_start; see doctor-service TimeColumnMappingTest).
+          java_time_use_direct_jdbc: true
+  data:
+    web:
+      pageable:
+        max-page-size: 100
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000   # ms: the other service is down or unreachable
+            read-timeout: 3000      # ms: the other service is too slow; never wait forever
   flyway:
     locations: classpath:db/migration
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
+hospital:
+  time-zone: Asia/Kolkata
+  security:
+    jwk-set-uri: ${AUTH_SERVICE_URL:http://localhost:8081}/.well-known/jwks.json
+    issuer: hospital-auth
+  clients:
+    patient-service-url: ${PATIENT_SERVICE_URL:http://localhost:8082}
+    doctor-service-url: ${DOCTOR_SERVICE_URL:http://localhost:8083}
+  idempotency:
+    retention: 24h
+    cleanup-cron: "0 15 * * * *"   # every hour at :15
+
+# Resilience4j: Retry( CircuitBreaker( Feign call ) ) on PatientDirectory / DoctorDirectory.
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10                   # judge health on the last 10 calls
+        minimum-number-of-calls: 5                # ... once there are at least 5
+        failure-rate-threshold: 50                # >= 50% failed -> OPEN (fail fast, no calls)
+        wait-duration-in-open-state: 10s          # then HALF_OPEN: let a few trial calls through
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+        register-health-indicator: true           # visible in /actuator/health (not in readiness!)
+        ignore-exceptions:                        # 4xx = our request was wrong, not a sick service
+          - com.hospital.appointment.client.DownstreamClientException
+    instances:
+      patientService:
+        base-config: default
+      doctorService:
+        base-config: default
+  retry:
+    configs:
+      default:
+        max-attempts: 2                           # 1 call + 1 retry (all our remote calls are GETs)
+        wait-duration: 200ms
+        retry-exceptions:                         # only transient problems are worth retrying
+          - com.hospital.appointment.client.DownstreamServerException
+          - feign.RetryableException              # connect refused / read timeout
+    instances:
+      patientService:
+        base-config: default
+      doctorService:
+        base-config: default
+
+logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "
+  level:
+    # Hibernate logs EVERY constraint violation at ERROR. Here they are expected outcomes (slot taken,
+    # duplicate Idempotency-Key race) that we translate to 409/replay and log at INFO ourselves, so an
+    # "ERROR" alert would fire on every busy slot. Unexpected SQL errors still reach
+    # GlobalExceptionHandler, which logs them at ERROR with the stack trace.
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
 
 server:
   port: 8084
@@ -25,7 +101,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus,metrics
+        include: health,info,prometheus,metrics,circuitbreakers
+  health:
+    circuitbreakers:
+      enabled: true          # shows breaker states in /actuator/health; NOT part of readiness, or one
+                             # sick dependency would take this service out of the load balancer too
   endpoint:
     health:
       probes:
