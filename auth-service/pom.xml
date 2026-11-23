@@ -32,6 +32,20 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!--
+            Spring Security + OAuth2 Resource Server. The resource-server starter also brings
+            spring-security-oauth2-jose (Nimbus JOSE), which we use to SIGN tokens (NimbusJwtEncoder)
+            and to publish the JWKS. No separate Authorization Server is needed for password login.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
         <!-- Flyway owns the schema; flyway-mysql adds MySQL 8 support (Flyway 10+ split it out) -->
         <dependency>
             <groupId>org.flywaydb</groupId>
@@ -64,6 +78,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

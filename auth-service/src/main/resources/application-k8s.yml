@@ -4,6 +4,14 @@ spring:
     url: jdbc:mysql://${DB_HOST}:${DB_PORT:3306}/auth_db
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  flyway:
+    # dev overlay adds classpath:db/seed; prod runs migrations only
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+
+hospital:
+  jwt:
+    require-configured-key: true
+    private-key-location: ${JWT_PRIVATE_KEY_LOCATION:file:/etc/hospital/jwt/private.pem}
 
 logging:
   structured:

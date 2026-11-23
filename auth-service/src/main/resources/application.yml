@@ -12,10 +12,25 @@ spring:
     open-in-view: false      # no lazy loading in controllers; transactions end in the service layer
     hibernate:
       ddl-auto: validate     # Flyway creates the schema; Hibernate only checks it matches the entities
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC     # store every timestamp in UTC, whatever the server's time zone
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP   # java.time.Instant -> DATETIME(6) column
   flyway:
     locations: classpath:db/migration
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
+hospital:
+  jwt:
+    issuer: hospital-auth
+    ttl: 60m
+
+logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "   # plain-text logs show the correlation ID
 
 server:
   port: 8081

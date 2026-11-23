@@ -1,0 +1,129 @@
+package com.hospital.auth.exception;
+
+import com.hospital.auth.web.CorrelationIdFilter;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * One place that turns exceptions into RFC 7807 ProblemDetail responses.
+ * Extending {@link ResponseEntityExceptionHandler} gives ProblemDetail bodies for all standard
+ * Spring MVC errors (bad JSON, wrong method, 404 ...); the methods below add our own exceptions.
+ */
+@RestControllerAdvice
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String TYPE_BASE = "https://hospital.local/problems/";
+
+    @ExceptionHandler(DuplicateUserException.class)
+    ProblemDetail handleDuplicate(DuplicateUserException ex, HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "duplicate-user", "User already exists", ex.getMessage(), request);
+    }
+
+    /** Race condition fallback: two registrations with the same username hit the unique index. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ProblemDetail handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "conflict", "Conflicting data",
+                "The request conflicts with existing data", request);
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    ProblemDetail handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
+        return problem(HttpStatus.NOT_FOUND, "not-found", "Resource not found", ex.getMessage(), request);
+    }
+
+    /** Wrong username/password or disabled account: deliberately the same vague message. */
+    @ExceptionHandler(AuthenticationException.class)
+    ProblemDetail handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
+        return problem(HttpStatus.UNAUTHORIZED, "invalid-credentials", "Authentication failed",
+                "Invalid username or password", request);
+    }
+
+    /** Thrown by @PreAuthorize when the role does not match. */
+    @ExceptionHandler(AccessDeniedException.class)
+    ProblemDetail handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        return problem(HttpStatus.FORBIDDEN, "forbidden", "Forbidden",
+                "You do not have permission to perform this action", request);
+    }
+
+    /**
+     * Spring Security's StrictHttpFirewall refused the request (e.g. a header value with a line
+     * break, a classic log/header-injection attempt). That is a client error, not a server bug.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    ProblemDetail handleRejected(RequestRejectedException ex, HttpServletRequest request) {
+        log.warn("Rejected request {} {}: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
+        return problem(HttpStatus.BAD_REQUEST, "request-rejected", "Request rejected",
+                "The request contains characters that are not allowed", request);
+    }
+
+    /** Last resort: log the stack trace, but never leak internals to the client. */
+    @ExceptionHandler(Exception.class)
+    ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
+        log.error("Unexpected error on {} {}", request.getMethod(), request.getRequestURI(), ex);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Internal server error",
+                "An unexpected error occurred", request);
+    }
+
+    /** Bean Validation failures: 400 with one entry per invalid field. */
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+                                                                  HttpHeaders headers, HttpStatusCode status,
+                                                                  WebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "One or more fields are invalid");
+        problem.setType(URI.create(TYPE_BASE + "validation"));
+        problem.setTitle("Validation failed");
+        List<Map<String, String>> errors = ex.getBindingResult().getFieldErrors().stream()
+                .map(e -> Map.of("field", e.getField(),
+                        "message", e.getDefaultMessage() == null ? "is invalid" : e.getDefaultMessage()))
+                .toList();
+        problem.setProperty("errors", errors);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    /** Every ProblemDetail produced by the base class gets the request path and correlation ID. */
+    @Override
+    protected ResponseEntity<Object> createResponseEntity(@Nullable Object body, HttpHeaders headers,
+                                                          HttpStatusCode statusCode, WebRequest request) {
+        if (body instanceof ProblemDetail problem) {
+            if (problem.getInstance() == null && request instanceof ServletWebRequest servlet) {
+                problem.setInstance(URI.create(servlet.getRequest().getRequestURI()));
+            }
+            problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
+        }
+        return super.createResponseEntity(body, headers, statusCode, request);
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String slug, String title, String detail,
+                                         HttpServletRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setType(URI.create(TYPE_BASE + slug));
+        problem.setTitle(title);
+        problem.setInstance(URI.create(request.getRequestURI()));
+        problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
+        return problem;
+    }
+}
