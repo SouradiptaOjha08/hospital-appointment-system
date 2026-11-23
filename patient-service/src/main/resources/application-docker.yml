@@ -4,6 +4,8 @@ spring:
     url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/patient_db
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed   # seed = demo data, see README
 
 logging:
   structured:
