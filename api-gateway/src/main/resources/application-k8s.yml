@@ -1,4 +1,23 @@
-# Kubernetes: downstream services are reached by Kubernetes Service DNS name.
+# Kubernetes: services by Service DNS name; values come from the ConfigMap.
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            # Token bucket per user (or per IP when anonymous), state kept in Redis so every
+            # gateway replica shares the same counters. Over the limit -> HTTP 429.
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: ${RATE_LIMIT_REPLENISH_RATE:10}   # tokens added per second
+                redis-rate-limiter.burstCapacity: ${RATE_LIMIT_BURST_CAPACITY:20}   # bucket size
+                redis-rate-limiter.requestedTokens: 1
+                key-resolver: "#{@userOrIpKeyResolver}"
+
 logging:
   structured:
     format:

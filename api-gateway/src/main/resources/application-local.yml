@@ -1,5 +1,9 @@
-# Developer machine (Mac): downstream services on localhost:8081-8084.
+# Developer machine (Mac): downstream services on localhost:8081-8084, no Redis.
+# The rate limiter is therefore switched off here (no default-filters); it is on in docker/k8s.
 management:
+  health:
+    redis:
+      enabled: false
   endpoint:
     health:
       show-details: always

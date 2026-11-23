@@ -1,1 +1,5 @@
-# Automated tests. Downstream services are stubbed inside the tests.
+# Automated tests. Downstream services are stubbed inside the tests; no Redis.
+management:
+  health:
+    redis:
+      enabled: false
