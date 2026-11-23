@@ -17,7 +17,11 @@ spring:
         jdbc:
           time_zone: UTC     # store every timestamp in UTC, whatever the server's time zone
         type:
-          preferred_instant_jdbc_type: TIMESTAMP   # java.time.Instant -> DATETIME(6) column
+          preferred_instant_jdbc_type: TIMESTAMP   # java.time.Instant -> DATETIME(6) column, in UTC (time_zone above)
+          # Pass LocalDate/LocalTime/LocalDateTime straight to the JDBC driver. Without this, Hibernate
+          # converts LocalTime via java.sql.Time + the UTC calendar, so '09:00' in MySQL was read as
+          # 14:30 on a JVM in IST (bug found in phase 4, see TimeColumnMappingTest).
+          java_time_use_direct_jdbc: true
   flyway:
     locations: classpath:db/migration
   lifecycle:

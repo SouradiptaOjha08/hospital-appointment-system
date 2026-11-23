@@ -92,8 +92,10 @@
                         <!--
                             @{argLine} is late-replaced with the JaCoCo agent.
                             EnableDynamicAgentLoading silences the JDK 21 warning when Mockito attaches its agent.
+                            user.timezone: tests always run in a NON-UTC zone (the hospital's), so time-zone bugs
+                            show up on a UTC build server too, not only on a developer laptop in India.
                         -->
-                        <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Xshare:off</argLine>
+                        <argLine>@{argLine} -XX:+EnableDynamicAgentLoading -Xshare:off -Duser.timezone=Asia/Kolkata</argLine>
                     </configuration>
                 </plugin>
             </plugins>
