@@ -1,0 +1,5 @@
+# Docker Compose: downstream services are reached by compose service name.
+logging:
+  structured:
+    format:
+      console: logstash

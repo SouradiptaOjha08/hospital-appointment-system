@@ -1,0 +1,11 @@
+# Docker Compose: MySQL schema 'appointment_db', host = compose service name. Secrets come from env vars.
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/appointment_db
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+logging:
+  structured:
+    format:
+      console: logstash      # one JSON object per log line

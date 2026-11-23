@@ -1,0 +1,32 @@
+# Settings shared by every profile. Routes are added in phase 3.
+spring:
+  application:
+    name: api-gateway
+  profiles:
+    default: local
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  # Virtual threads are not enabled here: the gateway runs on Netty's event loop (non-blocking),
+  # so there are no blocking request threads to replace.
+
+server:
+  port: 8080
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics,gateway
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+        liveness:
+          include: livenessState
+  metrics:
+    tags:
+      application: ${spring.application.name}

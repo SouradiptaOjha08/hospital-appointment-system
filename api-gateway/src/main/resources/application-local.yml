@@ -1,0 +1,5 @@
+# Developer machine (Mac): downstream services on localhost:8081-8084.
+management:
+  endpoint:
+    health:
+      show-details: always

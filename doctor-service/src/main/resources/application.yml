@@ -1,0 +1,40 @@
+# Settings shared by every profile. Profile files only override what differs.
+spring:
+  application:
+    name: doctor-service
+  profiles:
+    # Running without --spring.profiles.active (e.g. from the IDE) uses the H2 'local' profile
+    default: local
+  threads:
+    virtual:
+      enabled: true          # Java 21 virtual threads for Tomcat request handling
+  jpa:
+    open-in-view: false      # no lazy loading in controllers; transactions end in the service layer
+    hibernate:
+      ddl-auto: validate     # Flyway creates the schema; Hibernate only checks it matches the entities
+  flyway:
+    locations: classpath:db/migration
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: 8083
+  shutdown: graceful         # finish in-flight requests before the pod stops
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true        # adds /actuator/health/liveness and /actuator/health/readiness
+      group:
+        readiness:
+          include: readinessState,db   # not ready if the database is unreachable
+        liveness:
+          include: livenessState       # never include external systems in liveness (restart loops)
+  metrics:
+    tags:
+      application: ${spring.application.name}

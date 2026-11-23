@@ -1,0 +1,6 @@
+# Automated tests: isolated in-memory H2, nothing else.
+spring:
+  datasource:
+    url: jdbc:h2:mem:appointment_db_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:

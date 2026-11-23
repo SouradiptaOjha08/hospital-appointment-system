@@ -1,0 +1,30 @@
+# Build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Secrets: NEVER commit real keys, passwords or kubeconfigs (templates use *.example)
+.env
+*.pem
+*.key
+*.p12
+*.jks
+kubeconfig*
+!kubeconfig*.example
+secrets/

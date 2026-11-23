@@ -1,0 +1,5 @@
+# Kubernetes: downstream services are reached by Kubernetes Service DNS name.
+logging:
+  structured:
+    format:
+      console: logstash
