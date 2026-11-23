@@ -93,6 +93,14 @@ logging:
     # GlobalExceptionHandler, which logs them at ERROR with the stack trace.
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: "OFF"
 
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}    # set false in production
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+    operations-sorter: method
+    tags-sorter: alpha
+
 server:
   port: 8084
   shutdown: graceful         # finish in-flight requests before the pod stops

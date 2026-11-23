@@ -61,6 +61,12 @@
             <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
 
+        <!-- OpenAPI 3 document at /v3/api-docs and Swagger UI at /swagger-ui.html (version from the parent POM) -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
+
         <!-- Flyway owns the schema; flyway-mysql adds MySQL 8 support (Flyway 10+ split it out) -->
         <dependency>
             <groupId>org.flywaydb</groupId>

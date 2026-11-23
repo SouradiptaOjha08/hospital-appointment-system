@@ -1,5 +1,7 @@
 package com.hospital.appointment.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
 import com.hospital.appointment.dto.AppointmentResponse;
 import com.hospital.appointment.dto.AvailabilityResponse;
 import com.hospital.appointment.dto.BookAppointmentRequest;
@@ -34,6 +36,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/appointments")
+@Tag(name = "Appointments", description = "Book, list, cancel, reschedule, change status, availability")
 public class AppointmentController {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
@@ -53,6 +56,12 @@ public class AppointmentController {
      */
     @PostMapping
     @PreAuthorize("hasAnyRole('PATIENT', 'ADMIN')")
+    @Operation(summary = "Book an appointment", description = """
+            Send a unique Idempotency-Key (e.g. a UUID) so a retry cannot create a second booking.
+            Errors carry a machine-readable `code`:
+            409 SLOT_ALREADY_BOOKED, PATIENT_HAS_OVERLAPPING_APPOINTMENT;
+            422 SLOT_IN_PAST, SLOT_TOO_FAR_AHEAD, SLOT_NOT_AVAILABLE, PATIENT_PROFILE_REQUIRED, IDEMPOTENCY_KEY_REUSED;
+            503 when patient-service or doctor-service is unavailable (see Retry-After).""")
     public ResponseEntity<AppointmentResponse> book(@Valid @RequestBody BookAppointmentRequest request,
                                                     @RequestHeader(name = IDEMPOTENCY_KEY, required = false)
                                                     String idempotencyKey) {

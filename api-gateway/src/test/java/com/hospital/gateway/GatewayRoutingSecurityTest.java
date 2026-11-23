@@ -108,6 +108,26 @@ class GatewayRoutingSecurityTest {
                 .expectStatus().isOk();
     }
 
+    @ParameterizedTest(name = "{0} docs are proxied without a token")
+    @CsvSource({"auth-service", "patient-service", "doctor-service", "appointment-service"})
+    void serviceApiDocsAreProxiedToTheirV3Endpoint(String service) {
+        client.get().uri("/api-docs/" + service)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody().jsonPath("$.path").isEqualTo("/v3/api-docs");
+    }
+
+    @Test
+    void swaggerUiListsAllFourServices() {
+        client.get().uri("/v3/api-docs/swagger-config")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.urls.length()").isEqualTo(4)
+                .jsonPath("$.urls[?(@.name == 'appointment-service')].url").isEqualTo("/api-docs/appointment-service");
+        client.get().uri("/swagger-ui.html").exchange().expectStatus().is3xxRedirection();
+    }
+
     @Test
     void unknownPathIsNotFound() {
         client.get().uri("/api/unknown").header(HttpHeaders.AUTHORIZATION, "Bearer " + StubDownstream.token("1"))

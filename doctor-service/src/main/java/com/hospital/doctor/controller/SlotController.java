@@ -1,5 +1,6 @@
 package com.hospital.doctor.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.hospital.doctor.dto.DaySlotsResponse;
 import com.hospital.doctor.dto.SlotValidationResponse;
 import com.hospital.doctor.service.SlotService;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 
 @RestController
 @RequestMapping("/api/doctors/{id}/slots")
+@Tag(name = "Slots", description = "Slots generated from the schedule; validation for appointment-service")
 public class SlotController {
 
     private final SlotService slotService;

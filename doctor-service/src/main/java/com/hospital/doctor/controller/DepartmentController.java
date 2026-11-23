@@ -1,5 +1,6 @@
 package com.hospital.doctor.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.hospital.doctor.dto.DepartmentRequest;
 import com.hospital.doctor.dto.DepartmentResponse;
 import com.hospital.doctor.dto.DoctorResponse;
@@ -23,6 +24,7 @@ import java.util.List;
 /** Reads: any logged-in user. Writes: ADMIN only. */
 @RestController
 @RequestMapping("/api/departments")
+@Tag(name = "Departments", description = "Read: everyone. Write: ADMIN")
 public class DepartmentController {
 
     private final DepartmentService departmentService;

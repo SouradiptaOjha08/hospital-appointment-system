@@ -1,5 +1,6 @@
 package com.hospital.doctor.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.hospital.doctor.dto.LeaveRequest;
 import com.hospital.doctor.dto.LeaveResponse;
 import com.hospital.doctor.dto.WorkingHoursEntry;
@@ -26,6 +27,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/api/doctors/{id}")
+@Tag(name = "Schedule", description = "Working hours (ADMIN) and leave (ADMIN or the doctor)")
 public class ScheduleController {
 
     private static final String ADMIN_OR_SELF =

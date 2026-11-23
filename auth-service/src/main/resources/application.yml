@@ -36,6 +36,14 @@ logging:
   pattern:
     correlation: "[%X{correlationId:-}] "   # plain-text logs show the correlation ID
 
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}    # set false in production
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+    operations-sorter: method
+    tags-sorter: alpha
+
 server:
   port: 8081
   shutdown: graceful         # finish in-flight requests before the pod stops

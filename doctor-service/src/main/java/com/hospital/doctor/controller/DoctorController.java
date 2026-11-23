@@ -1,5 +1,6 @@
 package com.hospital.doctor.controller;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.hospital.doctor.dto.DoctorRequest;
 import com.hospital.doctor.dto.DoctorResponse;
 import com.hospital.doctor.security.CurrentUser;
@@ -23,6 +24,7 @@ import java.net.URI;
 
 @RestController
 @RequestMapping("/api/doctors")
+@Tag(name = "Doctors", description = "Search, my profile (DOCTOR), manage (ADMIN)")
 public class DoctorController {
 
     private final DoctorService doctorService;

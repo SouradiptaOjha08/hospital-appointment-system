@@ -36,4 +36,14 @@ class DoctorApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
     }
+
+    @Test
+    void apiDocsArePublicAndDescribeTheBearerScheme() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.bearer-jwt.scheme").value("bearer"))
+                .andExpect(jsonPath("$.servers[0].url").value("/"))
+                .andExpect(jsonPath("$.paths['/api/doctors/{id}/slots']").exists());
+        mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+    }
 }
