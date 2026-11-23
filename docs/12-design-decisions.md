@@ -1,0 +1,148 @@
+# 12 — Design decisions (ADRs)
+
+Each record follows the same shape: **context → decision → alternatives rejected → consequences**.
+Records 1–21 were written during phases 1–6 while the code was being built. Phase 11 adds the guide
+sections required for every doc (prerequisites, steps, common errors, cleanup, interview questions)
+and the Kubernetes/Jenkins records.
+
+| # | Decision | Phase |
+|---|---|---|
+| 1 | [H2 for local/test, MySQL 8 for docker/k8s](#1-h2-for-localtest-mysql-8-for-dockerk8s) | 2 |
+| 2 | [No Eureka, no Config Server](#2-no-eureka-no-config-server) | 2 |
+| 3 | [Database per service = one schema per service in one MySQL](#3-database-per-service--one-schema-per-service-in-one-mysql) | 2 |
+| 4 | [No shared library between services](#4-no-shared-library-between-services) | 2 |
+| 5 | [Spring Boot 3.5 instead of 4.x](#5-spring-boot-35-instead-of-4x) | 1 |
+| 6 | [RS256 + JWKS issued by our own auth-service](#6-rs256--jwks-issued-by-our-own-auth-service) | 3 |
+| 7 | [Gateway authenticates, services authorize](#7-gateway-authenticates-services-authorize) | 3 |
+| 8 | [Reactive gateway with a Redis rate limiter that fails open](#8-reactive-gateway-with-a-redis-rate-limiter-that-fails-open) | 3 |
+| 9 | [Double booking: unique index with a nullable column + @Version](#9-double-booking-unique-index-with-a-nullable-column--version) | 5 |
+| 10 | [Idempotency keys in the database, claimed first](#10-idempotency-keys-in-the-database-claimed-first) | 5 |
+| 11 | [No remote calls inside a database transaction](#11-no-remote-calls-inside-a-database-transaction) | 5 |
+| 12 | [OpenFeign instead of RestClient](#12-openfeign-instead-of-restclient) | 5 |
+| 13 | [Resilience4j: Retry(CircuitBreaker(call)), fallback on Retry](#13-resilience4j-retrycircuitbreakercall-fallback-on-retry) | 5 |
+| 14 | [HTTP status policy: 400 / 409 / 422 / 503 + a `code`](#14-http-status-policy-400--409--422--503--a-code) | 4–5 |
+| 15 | [What is cached, and how](#15-what-is-cached-and-how) | 4 |
+| 16 | [Time: hospital-local wall clock, UTC instants, direct java.time binding](#16-time-hospital-local-wall-clock-utc-instants-direct-javatime-binding) | 4 |
+| 17 | [Seed data as repeatable Flyway migrations](#17-seed-data-as-repeatable-flyway-migrations) | 3 |
+| 18 | [Copy user ids into appointments (denormalisation)](#18-copy-user-ids-into-appointments-denormalisation) | 5 |
+| 19 | [Tests without Testcontainers](#19-tests-without-testcontainers) | 1 |
+| 20 | [Structured JSON logs with Spring Boot's built-in support](#20-structured-json-logs-with-spring-boots-built-in-support) | 2 |
+| 21 | [Kustomize instead of Helm](#21-kustomize-instead-of-helm) | 1 (applied in 8) |
+
+---
+
+## 1. H2 for local/test, MySQL 8 for docker/k8s
+**Context.** Development happens on an 8 GB Mac; Kubernetes runs on a separate Linux box. Data must survive pod restarts and be shared by replicas.
+**Decision.** Profiles `local` and `test` use in-memory H2 in `MODE=MySQL`; `docker` and `k8s` use MySQL 8.4. Flyway SQL is written to run on both.
+**Rejected.** MySQL everywhere (needs Docker on the laptop for every test run); H2 everywhere (data lost on restart, every replica would have its own database).
+**Consequences.** Tests are fast and need nothing installed. The risk is behaviour that differs between H2 and MySQL. That risk was real: see ADR 16, found by running the `docker` profile against MySQL in a container before handover. MySQL-only behaviour is checked again in phase 7.
+
+## 2. No Eureka, no Config Server
+**Context.** Services need each other's addresses and per-environment configuration.
+**Decision.** Addresses come from environment variables: `localhost:808x` locally, Compose service names in Docker, Kubernetes Service DNS (`http://doctor-service:8083`) in the cluster. Configuration comes from `application-<profile>.yml` + ConfigMaps/Secrets.
+**Rejected.** Netflix Eureka (Kubernetes already does service discovery and load-balancing through Services); Spring Cloud Config Server (ConfigMaps and Secrets already version and inject config).
+**Consequences.** Two fewer servers to run, secure and keep alive. Outside Kubernetes a service move needs an env-var change.
+
+## 3. Database per service = one schema per service in one MySQL
+**Context.** Each service must own its data; a laptop cannot run four MySQL servers comfortably.
+**Decision.** One MySQL instance with schemas `auth_db`, `patient_db`, `doctor_db`, `appointment_db` and one user per schema with rights only on its own schema. No cross-schema queries or foreign keys; ids from other services are plain columns.
+**Rejected.** One MySQL per service (true isolation of load and failure, ~400 MB RAM each); one shared schema (services would couple through tables).
+**Consequences.** A MySQL outage stops every service (shared failure domain). Ownership is still enforced by credentials. Moving a schema to its own server later needs only a new `DB_HOST`.
+
+## 4. No shared library between services
+**Context.** Each service needs the same plumbing: security config, ProblemDetail handler, correlation filter, audit base entity.
+**Decision.** Each service has its own copy (about 10 small classes) and its own DTOs for the other services' data (e.g. `PatientSummary` in appointment-service).
+**Rejected.** A `common` Maven module: every change would force all services to rebuild and redeploy together (a distributed monolith), and shared DTOs couple release cycles.
+**Consequences.** Some duplication; a fix to the plumbing must be applied five times (the classes are identical, so this is a mechanical change). Each service reads only the fields it needs and ignores the rest (tolerant reader), so others can add fields freely.
+
+## 5. Spring Boot 3.5 instead of 4.x
+**Context.** In November 2026 both lines exist: Boot 3.5.16 (latest 3.x patch; free OSS support ended mid-2026) and Boot 4.2.0.
+**Decision.** Boot 3.5.16 + Spring Cloud 2025.0.3 + springdoc 2.10.1, all checked as compatible on Maven Central.
+**Rejected.** Boot 4.2 + Spring Cloud 2026.0: current and supported, but brings Jackson 3 (new packages), Spring Security 7, split starters, springdoc 3 and `resilience4j-spring-boot4`: more new APIs to explain, fewer interviewers who know them.
+**Consequences.** Trivy (phase 9) may report CVEs in 3.5-era libraries; fix by overriding dependency versions in the parent POM. **Upgrade path to 4.x:** bump parent and BOMs; swap `com.fasterxml.jackson` imports for `tools.jackson` where Jackson is used directly; use the new starter names (e.g. `spring-boot-starter-webmvc`); move to springdoc 3 and `resilience4j-spring-boot4`; re-run the full test suite (it pins behaviour well: 187 tests).
+
+## 6. RS256 + JWKS issued by our own auth-service
+**Context.** Five services must trust the same login.
+**Decision.** auth-service signs tokens with an RSA private key (`NimbusJwtEncoder`) and publishes the public key at `/.well-known/jwks.json`. Every other component verifies with that public key; `kid` in the header allows key rotation. The key is loaded from one PKCS#8 PEM file (public key derived from it); `local`/`test` generate a temporary key; `docker`/`k8s` refuse to start without a configured key so all replicas sign with the same one.
+**Rejected.** HS256 with a shared secret (every service could also *forge* tokens; secret must be copied everywhere); Spring Authorization Server / Keycloak (full OAuth2 server: right for third-party clients and SSO, overkill for first-party password login).
+**Consequences.** No refresh tokens or revocation list: a token stays valid until it expires (60 min). Known gap.
+
+## 7. Gateway authenticates, services authorize
+**Decision.** The gateway rejects missing/expired/forged tokens (and so can rate-limit per user). Each service validates the token again and applies role and ownership rules next to the business code (`@PreAuthorize`, `CurrentUser`, `@doctorSecurity.isSelf`). Service-to-service calls relay the caller's token (Feign interceptor).
+**Rejected.** Authorization only at the gateway (a pod reached inside the cluster would trust anything; role rules far from the code they protect); a service account token for internal calls (downstream would lose the caller's identity and its own ownership checks).
+**Consequences.** Token validation runs twice per request (cheap: cached JWKS, a signature check).
+
+## 8. Reactive gateway with a Redis rate limiter that fails open
+**Decision.** Spring Cloud Gateway on WebFlux (`spring-cloud-starter-gateway-server-webflux`), because `RequestRateLimiter` + `RedisRateLimiter` exist only there. Token bucket: 10 requests/s, burst 20, per route and per caller. The key is `user:<id>` when logged in, else `ip:<last X-Forwarded-For entry>` (the one the ingress appended; earlier entries are client-supplied). On in docker/k8s, off locally (no Redis on the Mac).
+**Rejected.** The servlet "server-webmvc" gateway (no Redis limiter); an in-memory limiter (each replica would count separately).
+**Consequences.** If Redis is down, requests pass (`X-RateLimit-Remaining: -1`): availability over protection. Verified with Redis: 40 parallel requests → 28 × 200, 12 × 429.
+
+## 9. Double booking: unique index with a nullable column + @Version
+**Context.** Two patients (on two pods) may book the same slot at the same millisecond. The spec asks for a unique constraint on (doctor_id, slot_start) plus `@Version`.
+**Decision.** Unique index on **(doctor_id, slot_start, active_slot)**. `active_slot` is `TRUE` while the appointment holds the slot and `NULL` once cancelled. Unique indexes ignore NULLs (MySQL and H2), so any number of cancelled rows may share a slot but only one live row can exist. `@Version` on every entity protects updates (e.g. the doctor confirms while the patient cancels: the second write fails with 409 instead of overwriting).
+**Rejected.** The literal (doctor_id, slot_start) index: a cancelled or rescheduled slot could never be booked again. A Redis/distributed lock: extra moving part, lease expiry edge cases, and the database must still be the final guard. `SELECT … FOR UPDATE`: there is no row to lock before the first booking exists. Application-level "check then insert": races.
+**Consequences.** The guarantee holds across any number of replicas, enforced by MySQL. Verified on MySQL 8.4 through the gateway: three rounds of 10 parallel patients → 1 × 201, 9 × 409 each. The *patient overlap* rule (no two appointments at once across different doctors) cannot be a unique index and is check-then-insert: a known small race, see PROGRESS.md.
+
+## 10. Idempotency keys in the database, claimed first
+**Decision.** `POST /api/appointments` accepts `Idempotency-Key`. Table `idempotency_keys` is unique on (key, user_id), so each user has their own key space. The booking transaction inserts the key row **before** the appointment. A concurrent retry blocks on that unique index until the first commits, then fails, and replays the committed result in a new transaction. Same key + different body → 422. Keys older than 24 h are deleted hourly. A replay returns 201 with `Idempotent-Replayed: true`.
+**Rejected.** Keys in Redis (not in the same transaction as the booking: a crash between the two writes breaks the guarantee); claiming the key after the appointment insert (the concurrent retry would hit the slot index and get a misleading 409).
+**Consequences.** Verified on MySQL: 6 simultaneous retries → 6 × 201, 1 appointment, 1 key row. Replay returns the appointment's *current* state, not a stored copy of the first response. The cleanup job runs on every replica (harmless; ShedLock would avoid duplicate work).
+
+## 11. No remote calls inside a database transaction
+**Decision.** `BookingService` (not transactional) makes all Feign calls first (patient, doctor, slot validation), then `AppointmentWriter` runs one short transaction (claim key, overlap check, insert).
+**Rejected.** One big `@Transactional` method: each slow downstream call would hold a pooled DB connection for up to the read timeout (3 s), so a slow doctor-service could drain the connection pool and take this service down.
+**Consequences.** The slot could be validated, then the doctor's schedule change, before our insert. The window is milliseconds and the outcome (a booking that was valid a moment ago) is acceptable.
+
+## 12. OpenFeign instead of RestClient
+**Decision.** Spring Cloud OpenFeign interfaces (`PatientClient`, `DoctorClient`) with a custom `ErrorDecoder` and a `RequestInterceptor` for token and correlation-ID relay.
+**Rejected.** `RestClient` + `@HttpExchange` (Spring's own declarative client; the modern choice and fewer dependencies, but the spec fixes OpenFeign and it is what most Spring Cloud codebases in interviews use).
+**Consequences.** Moving to `@HttpExchange` later is mechanical: same annotations on an interface, register with `HttpServiceProxyFactory`.
+
+## 13. Resilience4j: Retry(CircuitBreaker(call)), fallback on Retry
+**Decision.** Annotations on `PatientDirectory` / `DoctorDirectory`: `@Retry` (outer) and `@CircuitBreaker` (inner), one breaker per downstream service. Feign timeouts: connect 2 s, read 3 s. 5xx and I/O errors are retried once and counted by the breaker; 4xx are neither (`ignore-exceptions`). The fallback is on `@Retry` so it runs after retries are exhausted or immediately when the circuit is open. Result: 503 + `Retry-After: 10`. Breaker state is in `/actuator/health` and Prometheus, **not** in readiness.
+**Rejected.** Fallback on `@CircuitBreaker` (it would swallow the first failure before Retry sees it); counting 4xx as failures (a client sending bad ids would open the circuit for everyone); breakers in readiness (one sick dependency would pull this service out of the load balancer too).
+**Consequences.** Verified: with patient-service stopped, bookings get 503 at once once the breaker opens, readiness stays UP, and bookings recover by themselves after the open window.
+
+## 14. HTTP status policy: 400 / 409 / 422 / 503 + a `code`
+**Decision.** All errors are RFC 7807 `ProblemDetail` (`type`, `title`, `status`, `detail`, `instance`, `correlationId`) and, for business errors, a machine-readable `code`.
+- **400**: malformed request (bad JSON, failed bean validation, bad query parameter).
+- **409**: conflicts with the current state of data: `SLOT_ALREADY_BOOKED`, `PATIENT_HAS_OVERLAPPING_APPOINTMENT`, `INVALID_STATUS_TRANSITION`, concurrent modification.
+- **422**: well-formed but breaks a business rule: `SLOT_IN_PAST`, `SLOT_TOO_FAR_AHEAD`, `SLOT_NOT_AVAILABLE`, `CANCELLATION_WINDOW_PASSED`, `IDEMPOTENCY_KEY_REUSED`, `PATIENT_PROFILE_REQUIRED`, `APPOINTMENT_NOT_STARTED`.
+- **503**: a dependency is unavailable (with `Retry-After`).
+
+**Rejected.** 400 for everything (client cannot tell "fix your input" from "slot gone, pick another").
+
+## 15. What is cached, and how
+**Decision.** doctor-service caches departments, a department's active doctors, a single doctor, and **a doctor's slots for a date**. Slots come only from the schedule (not from bookings), so they change only when the schedule, leave or slot length changes, and every such write evicts them. Bookings are subtracted live by appointment-service. Redis in docker/k8s, an in-memory map locally. Values are stored as JSON with a fixed type per cache (no class names inside, readable in `redis-cli`); evictions are transaction-aware (applied after commit); TTLs (10 min–1 h) are only a safety net; Redis errors are logged and the request falls back to MySQL.
+**Rejected.** Caching paged doctor search (one entry per filter/page/sort combination, poor hit rate, hard eviction); caching availability including bookings (would need eviction on every booking in another service); JDK serialisation (binary, class-version coupling).
+**Consequences.** Verified with real Redis: keys `doctor-service:slots::1:2026-11-30`, eviction on adding leave, requests still 200 with Redis stopped.
+
+## 16. Time: hospital-local wall clock, UTC instants, direct java.time binding
+**Context.** Slots and working hours are hospital wall-clock times (Asia/Kolkata); audit timestamps are instants. Containers usually run in UTC.
+**Decision.** `LocalDate`/`LocalTime`/`LocalDateTime` for wall-clock values, `Instant` (stored as UTC `DATETIME(6)`) for audit columns. "Now" comes from an injected `Clock` in the hospital zone. Hibernate: `jdbc.time_zone=UTC`, `preferred_instant_jdbc_type=TIMESTAMP` and **`java_time_use_direct_jdbc=true`**. Tests always run with `-Duser.timezone=Asia/Kolkata`.
+**Why the last two.** With only `jdbc.time_zone=UTC`, a MySQL `TIME '09:00'` was read as **14:30** on a JVM in IST (shifted through `java.sql.Time` and the UTC calendar). H2 tests did not catch it because writes and reads shifted alike; it was found by running against MySQL. Regression test: `TimeColumnMappingTest`. Running tests in a non-UTC zone makes this class of bug visible on UTC build servers.
+**Rejected.** Storing everything as UTC `Instant` (a doctor's "09:00 every Monday" is a wall-clock concept, and DST-free IST would hide but not fix the modelling error).
+
+## 17. Seed data as repeatable Flyway migrations
+**Decision.** Demo data lives in `db/seed/R__*.sql` with `INSERT IGNORE` and fixed ids (users 1–8, patients 1–2, doctors 1–5 with `user_id` 4–8), loaded only when `db/seed` is in `spring.flyway.locations` (local, docker, k8s-dev via `FLYWAY_LOCATIONS`). Never in tests or prod.
+**Rejected.** Versioned seed migrations (`V100__seed.sql`): a later `V3` would be "out of order" in databases that already ran V100. `data.sql`: runs on every start and is not tracked.
+**Consequences.** Seeds are re-applied only if the file changes, and `INSERT IGNORE` makes that harmless.
+
+## 18. Copy user ids into appointments (denormalisation)
+**Decision.** `appointments` stores `patient_user_id` and `doctor_user_id` next to `patient_id`/`doctor_id`.
+**Rejected.** Calling patient-service/doctor-service on every "my appointments" request to map the token's user id to a patient/doctor id.
+**Consequences.** Lists and ownership checks are local queries. If a doctor's login were re-linked to another doctor record, old appointments keep the old user id (rare; acceptable).
+
+## 19. Tests without Testcontainers
+**Decision.** All automated tests run on H2 and in-process stubs (Reactor Netty in the gateway, JDK `HttpServer` for Feign). MySQL and Redis behaviour is verified manually in containers and again in phase 7 (Compose) and phase 9 (pipeline).
+**Rejected.** Testcontainers: not in the agreed stack, and it needs Docker on every machine that runs `./mvnw verify` (the Mac was meant to stay Docker-free).
+**Consequences.** `./mvnw verify` runs anywhere with only a JDK. A MySQL-only bug can pass CI (it happened once: ADR 16). Adding a Testcontainers MySQL test in phase 9 is a reasonable follow-up.
+
+## 20. Structured JSON logs with Spring Boot's built-in support
+**Decision.** `logging.structured.format.console=logstash` in docker/k8s (one JSON object per line, MDC included); plain text with `[correlationId]` locally. The gateway creates or accepts `X-Correlation-Id` (validated: `[A-Za-z0-9-]{1,64}`), services put it in the MDC, Feign forwards it.
+**Rejected.** `logstash-logback-encoder` (an extra dependency that Boot 3.4+ no longer needs).
+**Also.** appointment-service silences Hibernate's `SqlExceptionHelper` because expected unique-index conflicts (slot taken, idempotency race) would otherwise be logged as ERROR on every busy slot; the service logs those outcomes at INFO and genuine SQL errors still reach the global handler at ERROR.
+
+## 21. Kustomize instead of Helm
+**Decision.** `k8s/base` + `overlays/dev` + `overlays/prod` (phase 8).
+**Rejected.** Helm: templates and values add a language to learn and debug; we deploy one app to two environments, which is exactly what overlays express. A Helm chart is an optional extra the spec lists for later.
