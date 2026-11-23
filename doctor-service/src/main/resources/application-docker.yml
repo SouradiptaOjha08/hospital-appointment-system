@@ -4,6 +4,14 @@ spring:
     url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/doctor_db
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+  cache:
+    type: redis            # shared by all replicas; see CacheConfig for TTLs and serialisation
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed   # seed = demo data, see README
 
 logging:
   structured:

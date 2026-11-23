@@ -12,10 +12,37 @@ spring:
     open-in-view: false      # no lazy loading in controllers; transactions end in the service layer
     hibernate:
       ddl-auto: validate     # Flyway creates the schema; Hibernate only checks it matches the entities
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC     # store audit timestamps in UTC, whatever the server's time zone
+        type:
+          preferred_instant_jdbc_type: TIMESTAMP   # java.time.Instant -> DATETIME(6) column, in UTC (time_zone above)
+          # Pass LocalDate/LocalTime/LocalDateTime straight to the JDBC driver. Without this, Hibernate
+          # converts LocalTime via java.sql.Time + the UTC calendar, so '09:00' in MySQL was read as
+          # 14:30 on a JVM in IST (bug found in phase 4, see TimeColumnMappingTest).
+          java_time_use_direct_jdbc: true
+  data:
+    redis:
+      repositories:
+        enabled: false     # Redis is only a cache here, not a Spring Data repository store
+    web:
+      pageable:
+        max-page-size: 100   # a client cannot ask for 1,000,000 rows in one page
   flyway:
     locations: classpath:db/migration
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
+hospital:
+  time-zone: Asia/Kolkata    # hospital wall clock for "today", working hours and slots
+  security:
+    jwk-set-uri: ${AUTH_SERVICE_URL:http://localhost:8081}/.well-known/jwks.json
+    issuer: hospital-auth
+
+logging:
+  pattern:
+    correlation: "[%X{correlationId:-}] "
 
 server:
   port: 8083
