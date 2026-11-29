@@ -26,6 +26,10 @@ spring:
     redis:
       repositories:
         enabled: false     # Redis is only a cache here, not a Spring Data repository store
+      # Fail fast when Redis is gone (default command timeout is 60 s: Lettuce queues commands while it
+      # reconnects, so every request hung for a minute). The CacheErrorHandler then reads from MySQL. ADR 22.
+      timeout: 500ms
+      connect-timeout: 500ms
     web:
       pageable:
         max-page-size: 100   # a client cannot ask for 1,000,000 rows in one page

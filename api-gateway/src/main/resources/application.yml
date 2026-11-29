@@ -6,6 +6,12 @@ spring:
     default: local
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  data:
+    redis:
+      # Fail fast when Redis is gone: the rate limiter then lets the request through (fail open) after
+      # 500 ms instead of Lettuce's default 60 s, which made every request time out. ADR 22.
+      timeout: 500ms
+      connect-timeout: 500ms
   # Virtual threads are not enabled here: the gateway runs on Netty's event loop (non-blocking),
   # so there are no blocking request threads to replace.
   cloud:
