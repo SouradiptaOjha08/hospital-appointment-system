@@ -138,6 +138,8 @@ committed working copy via `file:///repo`):
 - **Build 5, SonarQube** (`./scripts/sonarqube-setup.sh`: random admin password, default admin/admin rejected,
   analysis token, webhook): analysis 25 s, quality gate OK in 3 s via the webhook, then the full path to the approval
   step. Findings reviewed in ADR 30 (CSRF rule ×8 by design, one false positive, one naming nit).
+- **Build 7, from GitHub** (offline mode off, read-only `github` token): checkout of `7939fba`, all stages green,
+  prod approved on the owner's instruction, dev and prod both on `7939fba-7`, both readiness 200.
 - `./mvnw clean verify` on the host: 195 tests, green.
 
 **Not verified yet:** Prometheus/Grafana (phase 10). Pushing to Docker Hub (`LOCAL_ONLY=false`) needs the owner's
@@ -252,7 +254,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 19. **RAM with SonarQube:** dev + Jenkins + SonarQube left ~1.5 GB free in the 8 GB VM; build 5's dev deploy took
     250 s (probe timeouts, one restart) instead of ~60 s. Run SonarQube only when needed and stop it afterwards
     (`docker compose -f jenkins/docker-compose.yml stop sonarqube`); keep prod at 0 during SonarQube runs.
-20. **Jenkins → GitHub needs a token:** the repository is private (anonymous API → 404), so build 6 (first run from
+20. **Jenkins → GitHub needs a token (done 2026-11-29, build 7 green from GitHub):** the repository is private (anonymous API → 404), so build 6 (first run from
     GitHub, after switching off offline mode) failed at checkout: "Authentication failed". Jenkins now has an
     optional credential `github` read from `jenkins/secrets/github-token`; the owner creates a fine-grained PAT
     (only this repository, Contents: read-only), writes it with
@@ -271,6 +273,21 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 - `@SpringBootTest(RANDOM_PORT)` in the gateway must not use `@AutoConfigureWebTestClient` (mock binding has no host;
   CORS calls the origin malformed).
 - Re-stubbing a Mockito mock that already has an answer: use `doThrow(...).when(mock).call(...)`.
+- **Never put a token in a git URL on the Linux machine** (`git ls-remote https://user:TOKEN@github.com/...`):
+  git's `credential.helper=store` saves every credential that works into `~/.git-credentials`. On 2026-11-29 this
+  replaced the owner's push token with the read-only Jenkins token (push → 403 "Write access to repository not
+  granted"); fixed by `git credential reject` for github.com and logging in again. Test a token with
+  `curl -H "Authorization: Bearer …" https://api.github.com/repos/<owner>/<repo>` instead.
+
+## State when the session stopped (2026-11-29, ~13:45 IST)
+
+- Git: `origin/main` = `4c6b732`; local `main` is 1 commit ahead (`docs: lesson about tokens in git URLs…`):
+  push it first (`git push origin main`).
+- Colima running (6 CPU / 8 GB). Kind `kind-cluster`: hospital-dev runs `7939fba-7` (1 replica each),
+  hospital-prod scaled to 0 (data kept on its PVC; the next Jenkins prod deploy scales it back up).
+- Jenkins (`hospital-ci-jenkins-1`, http://localhost:8090) running in GitHub mode with the `github` token;
+  SonarQube stopped. Jenkins build 5 may still show "waiting for approval": abort it, it deploys nothing.
+- To free RAM before phase 10: `docker compose -f jenkins/docker-compose.yml stop jenkins`.
 
 ## Next steps: phase 10 (Monitoring)
 
