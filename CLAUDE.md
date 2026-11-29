@@ -31,8 +31,9 @@ explainable, so prefer conventional patterns and write non-obvious decisions int
 RAM budget on Linux ≈ 12 GB: 1 replica per service in the prod overlay; scale `hospital-dev` to 0 while testing
 prod; stop SonarQube/Prometheus/Grafana when not needed. On Linux the project deploys into the user's existing
 3-node Kind cluster `kind-cluster` (context `kind-kind-cluster`; their choice): never delete or recreate it.
-Colima cannot forward host ports < 1024 here, so reach the Ingress via
-`kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` + `Host` header (PROGRESS issue 12).
+The Ingress is at `http://dev.hospital.local` / `http://hospital.local` (`/etc/hosts` + the persisted sysctl
+`net.ipv4.ip_unprivileged_port_start=80`, PROGRESS issue 12). After a Colima restart run `./scripts/kind-setup.sh`
+first (issue 18).
 
 ## Stack and versions (checked on Maven Central, Nov 2026)
 

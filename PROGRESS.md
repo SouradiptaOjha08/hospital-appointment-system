@@ -186,11 +186,11 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 11. The project uses the user's existing Kind cluster `kind-cluster` (the user chose to reuse it, 2026-11-29);
     `kind/kind-cluster.yaml` describes the same shape for a fresh machine. The setup script added the label
     `ingress-ready=true` to its control-plane node and installed ingress-nginx and metrics-server into it.
-12. **Host ports 80/443 do not reach the Ingress on this machine:** Colima's SSH port forwarder runs as the user, and
-    Linux does not let unprivileged processes bind ports < 1024 (6443 and 8080 are forwarded fine). It works inside
-    the VM. Fix (needs sudo, the user's call): `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80` (persist in
-    `/etc/sysctl.d/`), restart Colima, and add `127.0.0.1 hospital.local dev.hospital.local` to `/etc/hosts`.
-    Until then: `kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` and a `Host` header.
+12. **Host ports 80/443 (fixed 2026-11-29):** Colima's SSH port forwarder runs as the user, and Linux does not let
+    unprivileged processes bind ports < 1024. The user ran `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`
+    and Colima was restarted: `http://127.0.0.1/` now reaches the Ingress (e2e 18/18 via port 80). Persisted in
+    `/etc/sysctl.d/99-unprivileged-ports.conf`; `/etc/hosts` has `127.0.0.1 hospital.local dev.hospital.local`.
+    `BASE=http://dev.hospital.local python3 scripts/e2e-check.py flow` → 13/13 (no Host header needed).
 13. **prod has no admin user** (migrations only, no seed), so nobody can create doctors there and the prod smoke
     test (phase 9) cannot book. Needs a decision: e.g. a bootstrap admin created at startup from a Secret
     (auth-service code + tests), or a one-off Kubernetes Job inserting an admin with a BCrypt hash from a Secret.
@@ -201,6 +201,12 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 16. PDBs with 1 replica show "allowed disruptions 0": a `kubectl drain` waits until a second pod exists. Intended
     (documented in the manifest); use 2+ replicas on a real cluster.
 17. jenkins-deployer has no delete right, so old generated ConfigMaps (`hospital-config-<hash>`) accumulate.
+18. **Kind multi-node cluster after a Colima/Docker restart:** node containers came back with different IPs, the
+    control-plane kubelet kept dialing the API server at its old IP (now worker2's), the node went NotReady and the
+    Ingress stopped answering; the services crash-looped on DNS/MySQL. Repaired by pointing the kubelet at
+    `https://kind-cluster-control-plane:6443` (backup `kubelet.conf.bak` in the node); `scripts/kind-setup.sh` now
+    does this idempotently. After any Colima restart: run the script, then
+    `kubectl -n hospital-dev rollout restart deploy` to skip the crash-loop back-off.
 
 ## Lessons from the Mac checks (useful on Linux too)
 
@@ -213,7 +219,8 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 
 ## Next steps: phase 9 (Jenkins)
 
-1. `colima start`; `kubectl config use-context kind-kind-cluster`; `./scripts/kind-setup.sh` (idempotent);
+1. `colima start`; `kubectl config use-context kind-kind-cluster`; `./scripts/kind-setup.sh` (idempotent, also
+   repairs the kubelet address, issue 18); `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop;
    `./mvnw clean verify`. Dev runs with 1 replica each, prod is scaled to 0 (see the scale commands above).
 2. Decide open issue 13 (prod admin) with the user before writing the prod smoke test.
 3. Follow the brief: `jenkins/Dockerfile` (JDK 21, Maven, Docker CLI, kubectl, kustomize, trivy) + `plugins.txt`,

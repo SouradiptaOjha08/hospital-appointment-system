@@ -18,6 +18,17 @@ if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
 fi
 k() { kubectl --context "$CONTEXT" "$@"; }
 
+# Multi-node Kind clusters can come back from a Docker/Colima restart with the node containers on different IPs.
+# The control-plane kubelet then still dials the API server at its OLD IP (now another node's), the node stays
+# NotReady and the Ingress on it stops answering. Point it at the container's DNS name, which survives restarts.
+cp_node="${CLUSTER}-control-plane"
+if docker exec "$cp_node" grep -qE 'server: https://[0-9.]+:6443' /etc/kubernetes/kubelet.conf; then
+  docker exec "$cp_node" sh -c "sed -i -E 's#server: https://[0-9.]+:6443#server: https://${cp_node}:6443#' \
+    /etc/kubernetes/kubelet.conf && systemctl restart kubelet"
+  echo "control-plane kubelet now uses https://${cp_node}:6443"
+fi
+k wait --for=condition=Ready node --all --timeout=180s
+
 # A cluster created without the kubeadm patch above lacks the label; add it so the controller can schedule.
 k label node "${CLUSTER}-control-plane" ingress-ready=true --overwrite
 
