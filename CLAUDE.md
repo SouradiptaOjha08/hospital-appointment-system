@@ -52,6 +52,10 @@ SHA-256 pinned). Containers checked with `mysql:8.4` and `redis:7.4-alpine`.
 ./mvnw clean package -DskipTests && ./scripts/run-local.sh   # all services on H2; stop: ./scripts/stop-local.sh
 ```
 
+CI: `./scripts/jenkins-setup.sh [--offline]` (Jenkins http://localhost:8090), `./scripts/sonarqube-setup.sh`
+(http://localhost:9000, stop it when done), `./scripts/smoke-test.sh http://dev.hospital.local`,
+`python3 scripts/e2e-check.py`. The manual prod approval in Jenkins is the owner's click, never automated.
+
 Swagger UI for everything: `http://localhost:8080/swagger-ui.html`. Postman: `postman/`. Demo users: README.
 
 ## Code conventions

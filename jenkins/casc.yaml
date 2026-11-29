@@ -1,0 +1,75 @@
+# Jenkins Configuration as Code: the whole controller setup in one reviewable file.
+# ${...} values are resolved by JCasC at startup: environment variables, or files mounted by
+# jenkins/docker-compose.yml under /run/secrets (git-ignored jenkins/secrets/, created by scripts/jenkins-setup.sh).
+jenkins:
+  systemMessage: "Hospital Appointment System CI. Configured as code: jenkins/casc.yaml"
+  numExecutors: 2          # one controller, no agents: laptop setup (ADR 28)
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          name: Administrator
+          password: "${readFile:/run/secrets/jenkins-admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          # jenkins-deployer ServiceAccount (k8s/platform): contexts hospital-dev and hospital-prod
+          - file:
+              scope: GLOBAL
+              id: kubeconfig-deployer
+              description: "kubeconfig of the jenkins-deployer ServiceAccount (not cluster-admin)"
+              fileName: kubeconfig
+              secretBytes: "${readFileBase64:/run/secrets/jenkins-kubeconfig}"
+          - string:
+              scope: GLOBAL
+              id: sonarqube-token
+              description: "SonarQube analysis token (scripts/sonarqube-setup.sh)"
+              secret: "${readFile:/run/secrets/sonarqube-token}"
+          # Docker Hub (only for LOCAL_ONLY=false) is added by hand: Manage Jenkins > Credentials,
+          # kind "Username with password", ID "dockerhub", password = a Docker Hub access token.
+
+unclassified:
+  location:
+    url: "http://localhost:8090/"
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: false
+    installations:
+      - name: sonarqube
+        serverUrl: "http://sonarqube:9000"
+        credentialsId: sonarqube-token
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false   # the only Job DSL script is the one below, written by us
+
+jobs:
+  - script: |
+      pipelineJob('hospital-appointment-system') {
+        description('Commit -> tests -> coverage -> SonarQube -> images -> Trivy -> dev -> smoke test -> approval -> prod. Steps: Jenkinsfile.')
+        // Same parameters as the Jenkinsfile's `parameters` block (keep both in sync). Without them, every Jenkins
+        // restart regenerates the job unparameterized until the next run, and buildWithParameters returns 400.
+        parameters {
+          booleanParam('RUN_SONAR', false, 'SonarQube analysis + quality gate (start SonarQube first: ~2 GB RAM)')
+          booleanParam('LOCAL_ONLY', true, 'Copy images into Kind (kind load) instead of pushing them to Docker Hub')
+          stringParam('DOCKERHUB_NAMESPACE', '', 'Docker Hub user/organisation for LOCAL_ONLY=false (credential ID: dockerhub)')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('${GIT_REPO_URL}') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

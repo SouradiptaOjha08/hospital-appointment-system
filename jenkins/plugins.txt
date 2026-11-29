@@ -1,0 +1,12 @@
+# Versions for Jenkins 2.580.3 LTS (update center, Nov 2026). Dependencies are resolved automatically.
+workflow-aggregator:608.v67378e9d3db_1
+git:5.11.0
+configuration-as-code:2151.va_012b_08f3cc4
+job-dsl:3752.vb_199526b_20c3
+credentials-binding:728.v902a_273b_8947
+sonar:2.19.1
+coverage:4.3640.v57241c4d1a_6a_
+junit:1458.1460.vd53b_087eeb_2c
+ws-cleanup:0.49
+pipeline-stage-view:2.41
+timestamper:1.30

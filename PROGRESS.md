@@ -1,7 +1,7 @@
 # PROGRESS
 
-Last updated: 2026-11-29, end of phase 8. Branch `main`.
-Start a new session with: **"Read PROGRESS.md and continue from phase 9"** (read `CLAUDE.md` too, then run
+Last updated: 2026-11-29, end of phase 9. Branch `main`.
+Start a new session with: **"Read PROGRESS.md and continue from phase 10"** (read `CLAUDE.md` too, then run
 `./mvnw clean verify` before writing anything new).
 
 ## Phases
@@ -16,8 +16,8 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 9"** (read
 | 6 | API docs + handover | ✅ | see `git log` (docs, Swagger, Postman, this file) |
 | 7 | Docker + Docker Compose | ✅ | `feat(docker)` commit, see `git log` |
 | 8 | Kubernetes (Kind + Kustomize) | ✅ | `feat(k8s)` commit, see `git log` |
-| 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ⏭ next | |
-| 10 | Monitoring (Prometheus, Grafana) | ⏳ | |
+| 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ✅ | `ci:` commit, see `git log` |
+| 10 | Monitoring (Prometheus, Grafana) | ⏭ next | |
 | 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏳ (docs/12 already written) | |
 
 ## What was verified, and how
@@ -118,8 +118,30 @@ sees 6 slots and books (201); the doctor lists and confirms it; a patient cannot
 auth-service → `An ADMIN account exists; bootstrap admin not needed`, still exactly 1 ADMIN. dev (no
 `hospital-admin` Secret, optional) starts without errors, flow 13/13, seeded admin logs in.
 
-**Not verified yet:** Jenkins, SonarQube, Trivy, Prometheus/Grafana (phases 9–10). No image has been pushed to
-Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
+**Phase 9, Jenkins** (`hospital/jenkins:local` = Jenkins 2.580.3 LTS + Docker CLI 29.10, kubectl 1.33.13, kustomize
+5.8.3, kind 0.29.0, Trivy 0.76.2, all SHA-256 pinned; SonarQube Community 26.11; offline mode = job builds the
+committed working copy via `file:///repo`):
+- `./scripts/jenkins-setup.sh --offline`: image built, JCasC created admin user, 2 credentials, SonarQube server and
+  the job; no setup wizard; anonymous → 403. Inside the container: Docker via the socket as uid 1000 + group 991,
+  `kubectl` as jenkins-deployer, Ingress reachable at `http://kind-cluster-control-plane` (kind network).
+- Build 1: tests + coverage green, **Trivy failed all five images** (11 fixable CRITICAL: Tomcat, Netty,
+  BouncyCastle, Spring Framework) → parent-POM overrides + `.trivyignore` for the 3 non-applicable Spring CVEs
+  (ADR 30). First Trivy run downloads its DBs (~8 min), later scans ~3 s per image.
+- **Build 2: SUCCESS end to end** (RUN_SONAR=false, LOCAL_ONLY=true): tests 72 s, coverage gate 94 % project-wide,
+  5 parallel image builds, Trivy clean, `kind load`, deploy dev 61 s, smoke test (login, book, read, cancel, 401)
+  3 s, manual approval clicked by the owner in the UI, deploy prod 23 s (prod scaled up from 0, appointment-service
+  scaled 0 → 1 by the deploy step), prod readiness through the Ingress. Both namespaces ran `4ed1c1f-2`.
+- **Build 3, automatic rollback:** a temporary local commit (never pushed, reverted) gave dev a wrong
+  `AUTH_SERVICE_URL`; it deployed fine, the smoke test failed (login 500), `post { failure }` ran `rollout undo` in
+  hospital-dev only; dev was back on `4ed1c1f-2` with the previous ConfigMap and the smoke test passed again.
+  Prod was not touched (approval and prod stages skipped).
+- **Build 5, SonarQube** (`./scripts/sonarqube-setup.sh`: random admin password, default admin/admin rejected,
+  analysis token, webhook): analysis 25 s, quality gate OK in 3 s via the webhook, then the full path to the approval
+  step. Findings reviewed in ADR 30 (CSRF rule ×8 by design, one false positive, one naming nit).
+- `./mvnw clean verify` on the host: 195 tests, green.
+
+**Not verified yet:** Prometheus/Grafana (phase 10). Pushing to Docker Hub (`LOCAL_ONLY=false`) needs the owner's
+`dockerhub` credential and has not run. No image has been pushed to Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
 `images:` block in each overlay).
 
 ## Configuration reference
@@ -167,6 +189,14 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   limitrange, jenkins-deployer RBAC + token); `k8s/base` (workloads, generated `hospital-config` + `mysql-init`
   ConfigMaps); `k8s/overlays/{dev,prod}`; `k8s/secrets.example.yaml`; scripts `kind-setup.sh`,
   `k8s-create-secrets.sh <ns>`, `k8s-deployer-kubeconfig.sh <file> [--internal]`, `e2e-check.py`.
+- Phase-9 files: `Jenkinsfile`; `jenkins/{Dockerfile,plugins.txt,casc.yaml,docker-compose.yml}`; scripts
+  `jenkins-setup.sh [--offline]`, `sonarqube-setup.sh`, `smoke-test.sh <base-url> [host-header]`; `.trivyignore`.
+  Git-ignored: `jenkins/secrets/` (jenkins-admin-password, jenkins-kubeconfig, sonarqube-token,
+  sonarqube-admin-password; no trailing newlines) and `jenkins/.env` (DOCKER_GID, offline settings).
+- Jenkins credentials: `kubeconfig-deployer`, `sonarqube-token` (from JCasC), `dockerhub` (add by hand: username +
+  access token). Job parameters: RUN_SONAR (false), LOCAL_ONLY (true), DOCKERHUB_NAMESPACE. Image tag
+  `<short-sha>-<build>`; Docker Hub repos `<namespace>/hospital-<service>`.
+- URLs: Jenkins http://localhost:8090 (admin), SonarQube http://localhost:9000 (admin, password in jenkins/secrets).
 - k8s resources: Spring services 100m/256Mi request (dev overlay: 50m), 1 CPU/512Mi limit; MySQL 200m/512Mi →
   2/1Gi, PVC 2Gi (prod 5Gi); Redis 50m/64Mi → 500m/128Mi. Hosts: prod `hospital.local`, dev `dev.hospital.local`.
 - Scale an environment to 0 and back (appointment-service has no `replicas` field, and the HPA does nothing at 0,
@@ -219,6 +249,14 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `https://kind-cluster-control-plane:6443` (backup `kubelet.conf.bak` in the node); `scripts/kind-setup.sh` now
     does this idempotently. After any Colima restart: run the script, then
     `kubectl -n hospital-dev rollout restart deploy` to skip the crash-loop back-off.
+19. **RAM with SonarQube:** dev + Jenkins + SonarQube left ~1.5 GB free in the 8 GB VM; build 5's dev deploy took
+    250 s (probe timeouts, one restart) instead of ~60 s. Run SonarQube only when needed and stop it afterwards
+    (`docker compose -f jenkins/docker-compose.yml stop sonarqube`); keep prod at 0 during SonarQube runs.
+20. Offline mode is active in `jenkins/.env` (`GIT_REPO_URL=file:///repo`): `pollSCM` builds every local commit.
+    Switch to GitHub after pushing: `./scripts/jenkins-setup.sh` (without `--offline`).
+21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen in the
+    rollback test: login with auth-service on a wrong port). Worth a gateway error handler later.
+22. Docker Hub push path (`LOCAL_ONLY=false`) is written but untested (needs the owner's token).
 
 ## Lessons from the Mac checks (useful on Linux too)
 
@@ -229,20 +267,14 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   CORS calls the origin malformed).
 - Re-stubbing a Mockito mock that already has an answer: use `doThrow(...).when(mock).call(...)`.
 
-## Next steps: phase 9 (Jenkins)
+## Next steps: phase 10 (Monitoring)
 
-1. `colima start`; `kubectl config use-context kind-kind-cluster`; `./scripts/kind-setup.sh` (idempotent, also
-   repairs the kubelet address, issue 18); `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop;
-   `./mvnw clean verify`. Dev runs with 1 replica each, prod is scaled to 0 (see the scale commands above).
-2. The prod smoke test can log in as the bootstrap admin (password from the `hospital-admin` Secret, Jenkins
-   credential) or use only patient-level calls; decide with the user.
-3. Follow the brief: `jenkins/Dockerfile` (JDK 21, Maven, Docker CLI, kubectl, kustomize, trivy) + `plugins.txt`,
-   `Jenkinsfile` with the 12 stages, SonarQube in Docker (`RUN_SONAR` parameter), Trivy, `LOCAL_ONLY` → `kind load`,
-   deploy with `kustomize edit set image` + `kubectl apply -k` using the kubeconfig from
-   `./scripts/k8s-deployer-kubeconfig.sh jenkins-kubeconfig --internal` (Jenkins container on the `kind` network),
-   smoke test (can reuse `scripts/e2e-check.py flow` for dev), automatic `rollout undo` on failure.
-4. Commit (`ci: …`), update this file, summarise, wait for "go ahead".
+1. `colima start`; `./scripts/kind-setup.sh`; `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop;
+   `docker compose -f jenkins/docker-compose.yml up -d jenkins` (SonarQube stays off).
+2. Follow the brief: Prometheus scraping `/actuator/prometheus` (tag `application=<service>`), Grafana with a
+   dashboard, a simple load script, watch metrics and the HPA react. Stay within the RAM budget (stop Jenkins or
+   scale `hospital-prod` to 0 while testing).
+3. Commit (`feat(monitoring): …`), update this file, summarise, wait for "go ahead".
 
-Phases 10–11 follow the original prompt (RAM budget ≈ 12 GB: 1 replica per service in the prod overlay, scale
-`hospital-dev` to 0 while testing prod, stop SonarQube / Prometheus / Grafana when not needed; build images on
-Linux only).
+Phase 11 (docs 00–14 + walk-through) follows the original prompt.
+

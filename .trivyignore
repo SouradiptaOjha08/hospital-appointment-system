@@ -1,0 +1,14 @@
+# Trivy findings accepted on purpose. Each entry: why it does not apply here, and an expiry date after which
+# Trivy reports it again (forces a re-check). Fixing them needs Spring Framework 7 / Spring Boot 4 (ADR 5, ADR 30):
+# Spring Framework 6.2.x has no public patch release for them.
+
+# spring-webmvc: RCE via XsltView. We never use XsltView or any server-side view rendering (JSON APIs only).
+CVE-2026-47884 exp:2027-03-31
+
+# spring-webmvc/webflux: stream corruption with Server-Sent Events + view fragments. No SSE, no views.
+CVE-2026-47890 exp:2027-03-31
+
+# spring-webflux: header predicate bypass for WebFlux functional endpoints deployed with DispatcherServlet.
+# The only WebFlux app is the gateway, which runs on Netty (no DispatcherServlet) and defines no functional
+# endpoints of its own.
+CVE-2026-47892 exp:2027-03-31

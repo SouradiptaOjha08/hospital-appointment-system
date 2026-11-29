@@ -1,0 +1,74 @@
+# CI tools on the laptop, next to the Kind cluster (same Docker daemon).
+#   ./scripts/jenkins-setup.sh          # once: secrets, kubeconfig, DOCKER_GID, then starts Jenkins
+#   ./scripts/sonarqube-setup.sh        # optional: SonarQube (~2 GB RAM) + token + webhook
+#   docker compose -f jenkins/docker-compose.yml stop sonarqube    # free the RAM when not needed
+# Jenkins UI: http://localhost:8090 (user admin, password in jenkins/secrets/jenkins-admin-password)
+name: hospital-ci
+
+services:
+  jenkins:
+    build: .
+    image: hospital/jenkins:local
+    restart: unless-stopped
+    ports:
+      - "8090:8080"            # 8080 is the Compose gateway's port
+    environment:
+      JAVA_OPTS: >-
+        -Xmx768m
+        -Djenkins.install.runSetupWizard=false
+        ${JENKINS_EXTRA_JAVA_OPTS:-}
+      # Repository the pipeline job builds. Offline mode: file:///repo (the bind mount below), which also needs
+      # JENKINS_EXTRA_JAVA_OPTS=-Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true (set in jenkins/.env).
+      GIT_REPO_URL: ${GIT_REPO_URL:-https://github.com/SouradiptaOjha08/hospital-appointment-system.git}
+    # Group id that owns /var/run/docker.sock on the Docker host, so the jenkins user can use Docker
+    # without running as root. Detected by scripts/jenkins-setup.sh and written to jenkins/.env.
+    group_add:
+      - "${DOCKER_GID:?run ./scripts/jenkins-setup.sh first}"
+    volumes:
+      - jenkins-home:/var/jenkins_home          # jobs, builds, ~/.m2 and the Trivy DB survive restarts
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ..:/repo:ro
+    secrets:
+      - jenkins-admin-password
+      - jenkins-kubeconfig
+      - sonarqube-token
+    networks:
+      - default
+      - kind                   # reach the Kind API server and the Ingress by container name
+    deploy:
+      resources:
+        limits:
+          memory: 2560M        # controller JVM (768 MB heap) + the Maven build and its test JVMs
+
+  sonarqube:
+    image: sonarqube:26.11.0.134175-community
+    profiles: ["sonar"]        # started only on request: docker compose --profile sonar up -d
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data       # embedded H2: fine for one laptop, not for a team (ADR 28)
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+
+secrets:
+  jenkins-admin-password:
+    file: ./secrets/jenkins-admin-password
+  jenkins-kubeconfig:
+    file: ./secrets/jenkins-kubeconfig
+  sonarqube-token:
+    file: ./secrets/sonarqube-token
+
+networks:
+  kind:
+    external: true             # created by Kind for its node containers
+
+volumes:
+  jenkins-home:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:

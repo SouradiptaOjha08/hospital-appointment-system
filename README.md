@@ -116,6 +116,17 @@ Images come from `kind load docker-image hospital/<service>:local --name kind-cl
 open `http://dev.hospital.local/swagger-ui.html`. Prod: the same with `hospital-prod` / `k8s/overlays/prod`
 (no demo data, no Swagger UI).
 
+### CI/CD (Jenkins + SonarQube + Trivy)
+
+```bash
+./scripts/jenkins-setup.sh
+```
+
+Jenkins at `http://localhost:8090` (user `admin`, password in `jenkins/secrets/jenkins-admin-password`), job
+`hospital-appointment-system` from the `Jenkinsfile`: tests → coverage → SonarQube (optional) → images → Trivy →
+dev → smoke test → approval → prod, with automatic rollback. SonarQube (optional, ~2 GB RAM):
+`./scripts/sonarqube-setup.sh`.
+
 Run all tests and the 80 % coverage gate:
 
 ```bash
@@ -194,5 +205,5 @@ API collection: [`postman/`](postman/) (import the collection and one of the two
 
 ## Status
 
-Phases 1–8 (code, tests, API docs, Docker + Compose, Kubernetes) are done; phases 9–11 (Jenkins, monitoring, guides) follow.
+Phases 1–9 (code, tests, API docs, Docker + Compose, Kubernetes, Jenkins CI/CD) are done; phases 10–11 (monitoring, guides) follow.
 See [PROGRESS.md](PROGRESS.md) for what was verified and how.
