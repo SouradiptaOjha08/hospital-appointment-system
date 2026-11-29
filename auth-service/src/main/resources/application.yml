@@ -31,6 +31,12 @@ hospital:
   jwt:
     issuer: hospital-auth
     ttl: 60m
+  # First ADMIN of an environment without demo data (prod). Off while the password is empty; ignored as soon as
+  # any ADMIN exists. In Kubernetes the values come from the optional Secret hospital-admin (ADR 27).
+  bootstrap-admin:
+    username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:admin@hospital.local}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
 
 logging:
   pattern:

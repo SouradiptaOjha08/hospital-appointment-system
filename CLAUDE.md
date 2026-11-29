@@ -57,7 +57,7 @@ Swagger UI for everything: `http://localhost:8080/swagger-ui.html`. Postman: `po
 ## Code conventions
 
 - Package per service `com.hospital.<service>` with `config`, `controller`, `dto`, `entity`, `repository`,
-  `service`, `security`, `exception`, `web` (+ `client` in appointment-service). DTOs are records.
+  `service`, `security`, `exception`, `web` (+ `client` in appointment-service, `bootstrap` in auth-service: first ADMIN at startup, ADR 27). DTOs are records.
 - **No shared module.** Plumbing classes (SecurityConfig, ProblemDetailAuthHandlers, CorrelationIdFilter,
   GlobalExceptionHandler, BaseEntity, CurrentUser, ...) are deliberately copied per service; change all copies together.
 - Errors: RFC 7807 `ProblemDetail` via each service's `GlobalExceptionHandler`; type `https://hospital.local/problems/<slug>`;

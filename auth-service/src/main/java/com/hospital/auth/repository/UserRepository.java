@@ -1,5 +1,6 @@
 package com.hospital.auth.repository;
 
+import com.hospital.auth.entity.Role;
 import com.hospital.auth.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -12,4 +13,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);
+
+    boolean existsByRole(Role role);
 }

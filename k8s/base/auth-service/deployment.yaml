@@ -41,6 +41,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: hospital-config       # SPRING_PROFILES_ACTIVE=k8s, hosts, service URLs, flags
+            # BOOTSTRAP_ADMIN_USERNAME / _EMAIL / _PASSWORD: creates the first ADMIN when the environment has none
+            # (prod, no demo seed). Optional, so the pod also starts where the Secret does not exist (ADR 27).
+            - secretRef:
+                name: hospital-admin
+                optional: true
           env:
             - name: DB_USERNAME
               value: auth_user

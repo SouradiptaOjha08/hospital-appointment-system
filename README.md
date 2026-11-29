@@ -137,6 +137,8 @@ Run all tests and the 80 % coverage gate:
 
 Times are hospital-local (Asia/Kolkata). The seed also gives Dr Mehta and Dr Rao an upcoming leave day.
 These passwords exist only in the demo seed (as BCrypt hashes); the seed is never loaded in production.
+Production starts without these users: auth-service creates a single `admin` from the `hospital-admin` Secret
+(random password, see `scripts/k8s-create-secrets.sh`), and that admin creates departments and doctors.
 
 ## Modules
 

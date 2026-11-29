@@ -22,12 +22,12 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 9"** (read
 
 ## What was verified, and how
 
-**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 187 tests:
+**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 195 tests:
 
 | Module | Tests | Line coverage (gate 80 %) |
 |---|---|---|
 | api-gateway | 26 | 97.5 % |
-| auth-service | 30 | 94.8 % |
+| auth-service | 38 | 95.6 % |
 | patient-service | 15 | 91.7 % |
 | doctor-service | 37 | 93.0 % |
 | appointment-service | 79 | 94.0 % |
@@ -109,6 +109,15 @@ see open issue 12):
   `set -euo pipefail` killed MySQL's first start → `defaultMode: 0555` (ADR 24). ingress-nginx v1.15.1 kind manifest
   scheduled the controller on a worker (no host ports) → nodeSelector patch in the setup script (ADR 26).
 
+**Bootstrap admin (after phase 8, user's choice: "create at startup", ADR 27):** `BootstrapAdminRunner` in
+auth-service + 8 tests (unit: off/created/existing admin/invalid settings/race/duplicate/masked toString;
+integration: created at startup on H2 without seed, logs in). In prod (as `jenkins-deployer`, dev scaled to 0) via
+`http://hospital.local`, 13/13: log line `Created bootstrap admin 'admin'`; admin login 200 (wrong password 401);
+admin creates department, DOCTOR login, doctor profile, working hours; a new patient registers, creates a profile,
+sees 6 slots and books (201); the doctor lists and confirms it; a patient cannot create an ADMIN (403). Restart of
+auth-service → `An ADMIN account exists; bootstrap admin not needed`, still exactly 1 ADMIN. dev (no
+`hospital-admin` Secret, optional) starts without errors, flow 13/13, seeded admin logs in.
+
 **Not verified yet:** Jenkins, SonarQube, Trivy, Prometheus/Grafana (phases 9–10). No image has been pushed to
 Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
 `images:` block in each overlay).
@@ -127,6 +136,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 | `AUTH_SERVICE_URL` | gateway, patient, doctor, appointment | JWKS = `${AUTH_SERVICE_URL}/.well-known/jwks.json` |
 | `PATIENT_SERVICE_URL`, `DOCTOR_SERVICE_URL` | gateway, appointment | e.g. `http://doctor-service:8083` |
 | `APPOINTMENT_SERVICE_URL` | gateway | |
+| `BOOTSTRAP_ADMIN_USERNAME`, `_EMAIL`, `_PASSWORD` | auth | first ADMIN when none exists; off if password empty (Secret `hospital-admin`, ADR 27) |
 | `JWT_PRIVATE_KEY_LOCATION` | auth | PKCS#8 PEM; defaults `file:/run/secrets/jwt-private.pem` (docker), `file:/etc/hospital/jwt/private.pem` (k8s); **required** in docker/k8s |
 | `FLYWAY_LOCATIONS` | auth, patient, doctor, appointment (k8s) | dev: `classpath:db/migration,classpath:db/seed`; prod: default (migrations only). appointment-service has no seed |
 | `API_DOCS_ENABLED` | all | `false` in prod |
@@ -191,9 +201,11 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     and Colima was restarted: `http://127.0.0.1/` now reaches the Ingress (e2e 18/18 via port 80). Persisted in
     `/etc/sysctl.d/99-unprivileged-ports.conf`; `/etc/hosts` has `127.0.0.1 hospital.local dev.hospital.local`.
     `BASE=http://dev.hospital.local python3 scripts/e2e-check.py flow` → 13/13 (no Host header needed).
-13. **prod has no admin user** (migrations only, no seed), so nobody can create doctors there and the prod smoke
-    test (phase 9) cannot book. Needs a decision: e.g. a bootstrap admin created at startup from a Secret
-    (auth-service code + tests), or a one-off Kubernetes Job inserting an admin with a BCrypt hash from a Secret.
+13. **prod admin (fixed 2026-11-29, ADR 27):** auth-service creates the first ADMIN from the optional Secret
+    `hospital-admin` (`scripts/k8s-create-secrets.sh` generates it; password:
+    `kubectl -n hospital-prod get secret hospital-admin -o jsonpath='{.data.BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d`).
+    prod now holds a test department "Cardiology <timestamp>", one doctor `dr.prod<timestamp>`, two patients and
+    one confirmed appointment from the check above. A phase-9 prod smoke test can create its own data the same way.
 14. ingress-nginx is retired (final release v1.15.1, March 2026, no further security fixes); Gateway API is the
     successor (ADR 26).
 15. HPA in dev reacts to JVM warm-up: with the dev CPU request of 50m the 70 % target is 35m, which JIT/startup can
@@ -222,7 +234,8 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 1. `colima start`; `kubectl config use-context kind-kind-cluster`; `./scripts/kind-setup.sh` (idempotent, also
    repairs the kubelet address, issue 18); `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop;
    `./mvnw clean verify`. Dev runs with 1 replica each, prod is scaled to 0 (see the scale commands above).
-2. Decide open issue 13 (prod admin) with the user before writing the prod smoke test.
+2. The prod smoke test can log in as the bootstrap admin (password from the `hospital-admin` Secret, Jenkins
+   credential) or use only patient-level calls; decide with the user.
 3. Follow the brief: `jenkins/Dockerfile` (JDK 21, Maven, Docker CLI, kubectl, kustomize, trivy) + `plugins.txt`,
    `Jenkinsfile` with the 12 stages, SonarQube in Docker (`RUN_SONAR` parameter), Trivy, `LOCAL_ONLY` → `kind load`,
    deploy with `kustomize edit set image` + `kubectl apply -k` using the kubeconfig from
