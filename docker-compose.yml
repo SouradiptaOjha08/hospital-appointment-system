@@ -1,0 +1,155 @@
+# Full local stack: MySQL + Redis + the five services, all in containers.
+#
+#   ./scripts/generate-dev-secrets.sh     # once: .env (passwords) + secrets/jwt-private.pem
+#   docker compose up -d --build --wait   # build images, start, wait until every container is healthy
+#   open http://localhost:8080/swagger-ui.html
+#   docker compose down                   # stop (add -v to also delete the MySQL data volume)
+#
+# Containers find each other by service name on the default Compose network (no service registry).
+# Only the gateway publishes a port; everything else is reachable only inside that network.
+
+name: hospital
+
+# Shared settings for the five Spring Boot services (YAML anchor, merged with <<: below).
+x-spring-service: &spring-service
+  restart: unless-stopped
+  environment: &spring-env
+    SPRING_PROFILES_ACTIVE: docker
+    AUTH_SERVICE_URL: http://auth-service:8081
+  deploy:
+    resources:
+      limits:
+        memory: 512M          # the JVM sizes its heap from this (-XX:MaxRAMPercentage=75 in the Dockerfile)
+  stop_grace_period: 30s      # graceful shutdown waits up to 20 s for in-flight requests
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/generate-dev-secrets.sh}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
+      PATIENT_DB_PASSWORD: ${PATIENT_DB_PASSWORD:?}
+      DOCTOR_DB_PASSWORD: ${DOCTOR_DB_PASSWORD:?}
+      APPOINTMENT_DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # 127.0.0.1 (TCP) on purpose: during first-time init MySQL runs without networking,
+      # so this only turns healthy once the init script has finished and the real server is up.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth-service:
+    <<: *spring-service
+    image: ${IMAGE_REGISTRY:-hospital}/auth-service:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: auth-service/Dockerfile }
+    environment:
+      <<: *spring-env
+      DB_USERNAME: auth_user
+      DB_PASSWORD: ${AUTH_DB_PASSWORD:?}
+    secrets:
+      - source: jwt-private-key
+        target: jwt-private.pem    # -> /run/secrets/jwt-private.pem (JWT_PRIVATE_KEY_LOCATION default)
+    healthcheck: &spring-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health/readiness"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      mysql: { condition: service_healthy }
+
+  patient-service:
+    <<: *spring-service
+    image: ${IMAGE_REGISTRY:-hospital}/patient-service:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: patient-service/Dockerfile }
+    environment:
+      <<: *spring-env
+      DB_USERNAME: patient_user
+      DB_PASSWORD: ${PATIENT_DB_PASSWORD:?}
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health/readiness"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      auth-service: { condition: service_healthy }   # JWKS for token validation
+
+  doctor-service:
+    <<: *spring-service
+    image: ${IMAGE_REGISTRY:-hospital}/doctor-service:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: doctor-service/Dockerfile }
+    environment:
+      <<: *spring-env
+      DB_USERNAME: doctor_user
+      DB_PASSWORD: ${DOCTOR_DB_PASSWORD:?}
+      REDIS_HOST: redis
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/actuator/health/readiness"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+
+  appointment-service:
+    <<: *spring-service
+    image: ${IMAGE_REGISTRY:-hospital}/appointment-service:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: appointment-service/Dockerfile }
+    environment:
+      <<: *spring-env
+      DB_USERNAME: appointment_user
+      DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
+      PATIENT_SERVICE_URL: http://patient-service:8082
+      DOCTOR_SERVICE_URL: http://doctor-service:8083
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/actuator/health/readiness"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      auth-service: { condition: service_healthy }
+      # patient/doctor are NOT start dependencies: calls to them are guarded by retry + circuit breaker.
+
+  api-gateway:
+    <<: *spring-service
+    image: ${IMAGE_REGISTRY:-hospital}/api-gateway:${IMAGE_TAG:-local}
+    build: { context: ., dockerfile: api-gateway/Dockerfile }
+    environment:
+      <<: *spring-env
+      PATIENT_SERVICE_URL: http://patient-service:8082
+      DOCTOR_SERVICE_URL: http://doctor-service:8083
+      APPOINTMENT_SERVICE_URL: http://appointment-service:8084
+      REDIS_HOST: redis
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+    depends_on:
+      redis: { condition: service_healthy }
+      # Started last so that "gateway healthy" means the whole stack is usable.
+      auth-service: { condition: service_healthy }
+      patient-service: { condition: service_healthy }
+      doctor-service: { condition: service_healthy }
+      appointment-service: { condition: service_healthy }
+
+secrets:
+  jwt-private-key:
+    file: ./secrets/jwt-private.pem
+
+volumes:
+  mysql-data:

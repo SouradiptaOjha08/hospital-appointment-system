@@ -82,7 +82,20 @@ sequenceDiagram
 
 Then open **http://localhost:8080/swagger-ui.html** (all four APIs in one page; pick a service top right,
 log in with `POST /api/auth/login`, click **Authorize** and paste the `accessToken`).
-Stop everything with `./scripts/stop-local.sh`. The full stack (MySQL, Redis, Kubernetes) is covered in the guides.
+Stop everything with `./scripts/stop-local.sh`.
+
+### Full stack in containers (MySQL + Redis + all five services)
+
+```bash
+./scripts/generate-dev-secrets.sh
+```
+
+```bash
+docker compose up -d --build --wait
+```
+
+Same URL (only the gateway is published on the host). Stop with `docker compose down` (`-v` also deletes the
+MySQL volume). The first `up` creates the four schemas and users and loads the demo seed.
 
 Run all tests and the 80 % coverage gate:
 
@@ -160,5 +173,5 @@ API collection: [`postman/`](postman/) (import the collection and one of the two
 
 ## Status
 
-Phases 1–6 (code, tests, API docs) are done; phases 7–11 (Docker, Kubernetes, Jenkins, monitoring, guides) follow.
+Phases 1–7 (code, tests, API docs, Docker + Compose) are done; phases 8–11 (Kubernetes, Jenkins, monitoring, guides) follow.
 See [PROGRESS.md](PROGRESS.md) for what was verified and how.

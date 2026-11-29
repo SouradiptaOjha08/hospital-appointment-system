@@ -146,3 +146,15 @@ and the Kubernetes/Jenkins records.
 ## 21. Kustomize instead of Helm
 **Decision.** `k8s/base` + `overlays/dev` + `overlays/prod` (phase 8).
 **Rejected.** Helm: templates and values add a language to learn and debug; we deploy one app to two environments, which is exactly what overlays express. A Helm chart is an optional extra the spec lists for later.
+
+## 22. Redis timeouts of 500 ms (fail fast, then fail open)
+**Decision.** `spring.data.redis.timeout` and `connect-timeout` = 500 ms in api-gateway and doctor-service. Without Redis the rate limiter lets requests through and the doctor cache falls back to MySQL, each after at most 500 ms.
+**Why.** Found in phase 7: with the Redis container stopped, Lettuce keeps commands queued while it reconnects and only fails them after its default 60 s timeout, so every request through the gateway ended in a 504. On the Mac this had not shown up because Redis was a host port and the failure was an immediate "connection refused". The same happens in Kubernetes when the Redis pod is gone.
+**Rejected.** `disconnectedBehavior=REJECT_COMMANDS` via a `LettuceClientConfigurationBuilderCustomizer` (fails instantly, but is custom code in two services for a few hundred milliseconds); a circuit breaker around Redis (more moving parts than a timeout).
+
+## 23. Container images
+**Decision.** One multi-stage Dockerfile per service, built from the repository root: `eclipse-temurin:21-jdk` runs `./mvnw -pl <module> -am package -DskipTests` with a BuildKit cache mount for `~/.m2` (`sharing=locked`, so parallel builds take turns), then `jarmode=tools extract --layers --launcher`; the runtime stage is `eclipse-temurin:21-jre` with the four Boot layers copied least-changed first, a fixed non-root user (uid 10001, so Kubernetes can check `runAsNonRoot`), and `-XX:MaxRAMPercentage=75`. Result: ~170–200 MB per image, of which the application layer is ~0.5 MB, so a code change re-pushes under 1 MB.
+**Also.** `unzip` is installed in the build stage: without it the Maven wrapper silently downloads the `.tar.gz` distribution, whose checksum does not match the pinned `.zip` SHA-256, and the build fails. Tests are not run in the image build: CI runs `./mvnw clean verify` once before building.
+**Compose.** Only the gateway publishes a port; passwords come from a git-ignored `.env` (`scripts/generate-dev-secrets.sh`), the MySQL init script reads them from the container environment, and the JWT key is a Compose secret at `/run/secrets/jwt-private.pem`. The dev key file is made world-readable because Compose bind-mounts file secrets with the host file's permissions and the container user is not the file owner.
+**Rejected.** One shared parameterised Dockerfile (`ARG MODULE`): fewer files, but the brief asks for one per service and each file reads on its own; Jib/Buildpacks (another tool to explain, less control over layers and user); running tests inside `docker build` (duplicates the CI stage and hides test reports in a layer).
+

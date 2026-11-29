@@ -1,7 +1,7 @@
 # PROGRESS
 
-Last updated: 2026-11-24, end of phase 6 (last phase on the Mac). Branch `main`.
-Start a new session with: **"Read PROGRESS.md and continue from phase 7"** (read `CLAUDE.md` too, then run
+Last updated: 2026-11-29, end of phase 7 (first phase on the Linux machine). Branch `main`.
+Start a new session with: **"Read PROGRESS.md and continue from phase 8"** (read `CLAUDE.md` too, then run
 `./mvnw clean verify` before writing anything new).
 
 ## Phases
@@ -14,8 +14,8 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 7"** (read
 | 4 | Patient + Doctor services | ✅ | `0cc3c46`, `5b091e0`, `1f4f338` (time-zone fix) |
 | 5 | Appointment service | ✅ | `f08adb0` |
 | 6 | API docs + handover | ✅ | see `git log` (docs, Swagger, Postman, this file) |
-| 7 | Docker + Docker Compose | ⏭ next (Linux) | |
-| 8 | Kubernetes (Kind + Kustomize) | ⏳ | |
+| 7 | Docker + Docker Compose | ✅ | `feat(docker)` commit, see `git log` |
+| 8 | Kubernetes (Kind + Kustomize) | ⏭ next | |
 | 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ⏳ | |
 | 10 | Monitoring (Prometheus, Grafana) | ⏳ | |
 | 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏳ (docs/12 already written) | |
@@ -55,10 +55,36 @@ was proven to fail the build by adding an untested class (phase 2). Tests run wi
 - Found and fixed while doing this: TIME columns shifted by +05:30 on MySQL (ADR 16, `1f4f338`); Hibernate logging
   expected unique-index conflicts as ERROR (now INFO business logs).
 
-**Not verified yet:** anything in containers built from our own Dockerfiles, Kubernetes, Jenkins, SonarQube,
-Trivy, Prometheus/Grafana (phases 7–10). Nothing has been built as an image or pushed to Docker Hub.
+**Phase 7, on Linux (x86_64), Docker 29.5 + Compose v5.8 inside Colima (VM resized to 6 CPU / 8 GB):**
+everything below ran through the gateway against the Compose stack (`docker compose up -d --build --wait`),
+JVMs in UTC inside the containers. Check script: a Python runner, not committed (phase 9 adds the smoke test).
+- Build: all five images in ~35 s with a warm `~/.m2` cache mount (first build ~65 s per image). Sizes 172–196 MB
+  (`eclipse-temurin:21-jre` alone is 122 MB, dependencies layer ~80 MB, application layer ~0.5 MB).
+  `docker inspect` user = `10001:10001` for all five.
+- Fresh start from an empty volume (`down -v` + `up --wait`): 44 s to all healthy; init script created the four
+  schemas/users; Flyway applied 3/3/3/2 migrations + seeds; restart → "Schema … is up to date".
+- Booking flow 13/13: patients/me, book 201, replay same Idempotency-Key → same id, 409 `SLOT_ALREADY_BOOKED`,
+  422 `SLOT_NOT_AVAILABLE`, confirm, reschedule (old slot free again), cancel, rebook of the cancelled slot, 401.
+- Rule 1 race: 3 rounds × 10 parallel new patients on one slot → 1 × 201 + 9 × 409 each round.
+- Same Idempotency-Key × 6 in parallel → 6 × 201, one appointment, one key row (counted in MySQL).
+- Rate limiter: 40 parallel → 20 × 200 + 20 × 429.
+- Redis: typed JSON under `doctor-service:slots::<doctor>:<date>`, TTL ~600 s. Redis stopped → requests still 200
+  in 0.6–1 s (**after the fix below**), normal again when it is back.
+- patient-service stopped → 503 + `Retry-After: 10` ProblemDetail, `patientService` breaker `open`,
+  appointment-service readiness UP; after restart bookings work and both breakers are `closed`.
+- JSON logs in containers; correlation ID `X-Correlation-Id` seen in gateway and appointment-service lines.
+- Memory after the checks (limit 512 MiB each): gateway 294, auth 311, patient 323, appointment 362,
+  doctor 408 MiB; MySQL 510 MiB.
+- **Found and fixed:** with the Redis *container* stopped every gateway request took 60 s and ended in 504
+  (Lettuce default command timeout; on the Mac Redis was a host port, so it failed instantly). Now
+  `spring.data.redis.timeout/connect-timeout: 500ms` in gateway + doctor-service (ADR 22).
+- **Found and fixed:** the Maven wrapper failed its SHA-256 check in the JDK image (no `unzip` → it fetches the
+  `.tar.gz`, the pin is for the `.zip`). The build stage installs `unzip` (ADR 23).
 
-## Configuration reference (needed from phase 7)
+**Not verified yet:** Kubernetes, Jenkins, SonarQube, Trivy, Prometheus/Grafana (phases 8–10). No image has been
+pushed to Docker Hub yet (images are tagged `hospital/<service>:local`; set `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`).
+
+## Configuration reference
 
 Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + Redis + seed, JSON logs),
 `k8s` (MySQL + Redis, seed only if `FLYWAY_LOCATIONS` includes `classpath:db/seed`, JSON logs).
@@ -93,7 +119,12 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   ```
 - JWT key: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem` (never commit it;
   `*.pem` is git-ignored).
-- Images worked with: `mysql:8.4` (8.4.13), `redis:7.4-alpine`.
+- Images worked with: `mysql:8.4` (8.4.13), `redis:7.4-alpine`, `eclipse-temurin:21-jdk` / `21-jre` (Ubuntu 26.04).
+- Phase-7 files: `<service>/Dockerfile` (build context = repo root), `.dockerignore`, `docker-compose.yml`,
+  `docker/mysql/init/01-create-schemas.sh` (reads passwords from env), `.env.example`,
+  `scripts/generate-dev-secrets.sh` (creates git-ignored `.env` and `secrets/jwt-private.pem`).
+- Compose memory limit 512 MiB per service (heap = 75 %); doctor-service is closest to it (~408 MiB). In k8s start
+  with `requests.memory: 384Mi`, `limits.memory: 512Mi` and watch for OOMKilled.
 
 ## Open issues and known gaps
 
@@ -107,7 +138,15 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 6. **Boot 3.5 is past free OSS support**: Trivy may flag CVEs; override versions in the parent POM (ADR 5).
 7. Docs 00–11, 13, 14 are not written yet (phase 11).
 8. Gateway on macOS logs one harmless `MacOSDnsServerAddressStreamProvider` ERROR at startup (Netty native DNS
-   resolver missing); does not occur on Linux.
+   resolver missing); does not occur on Linux (checked: zero ERROR lines in all five containers).
+9. **Colima DNS is flaky right after the VM starts:** two pulls/builds failed with
+   `lookup registry-1.docker.io on 192.168.5.1:53: no such host`; a retry worked and 20/20 lookups passed later.
+   If Jenkins builds hit this, retry or start Colima with `--dns 1.1.1.1`.
+10. This machine's `~/.docker/config.json` had `"credsStore": "desktop"` (Docker Desktop helper, not installed),
+    which broke every pull; the line was removed (backup `config.json.bak`). Docker Hub login (phase 9) will store
+    credentials in the file unless a credential helper is configured.
+11. Colima here also runs the user's own `kind-cluster` (control plane + 2 workers, ~1.4 GB). Leave it alone;
+    phase 8 creates its own Kind cluster.
 
 ## Lessons from the Mac checks (useful on Linux too)
 
@@ -118,24 +157,17 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   CORS calls the origin malformed).
 - Re-stubbing a Mockito mock that already has an answer: use `doThrow(...).when(mock).call(...)`.
 
-## Next steps: phase 7 on the Linux machine (x86_64, 16 GB)
+## Next steps: phase 8 (Kubernetes, Kind + Kustomize)
 
-1. Clone, then check the toolchain: `java -version` (21), `docker version` (Docker Engine, not Desktop),
-   `docker compose version`. Confirm `uname -m` prints `x86_64`.
-2. Read `CLAUDE.md` and this file; run `./mvnw clean verify` and confirm 187 tests pass.
-3. Write a multi-stage `Dockerfile` per service: `eclipse-temurin:21-jdk` build stage running
-   `./mvnw -pl <module> -am package -DskipTests`, then `java -Djarmode=tools -jar app.jar extract --layers --launcher`
-   (the jar already has 4 layers: dependencies, spring-boot-loader, snapshot-dependencies, application);
-   `eclipse-temurin:21-jre` runtime, non-root user, `-XX:MaxRAMPercentage=75`, `EXPOSE`, `HEALTHCHECK` optional.
-   Add `.dockerignore` (target/, .git/, *.iml, .idea/).
-4. `docker-compose.yml`: mysql (8.4, init SQL above mounted from the repo, healthcheck), redis (7.4-alpine), the five
-   services with `SPRING_PROFILES_ACTIVE=docker`, the env vars in the table, the JWT key as a Compose secret mounted
-   at `/run/secrets/jwt-private.pem`, `depends_on: condition: service_healthy`, only the gateway port published.
-5. Verify in containers: everything listed under "Manual" above (booking flow, 10-patient race → 1 × 201 + 9 × 409,
-   429s from the gateway, Redis keys, 503 when patient-service is stopped), plus `docker image ls` sizes and
-   `docker inspect` user is non-root.
-6. Commit (`feat(docker): …`), update this file, summarise, wait for "go ahead".
+1. `colima start` (6 CPU / 8 GB is the current VM size; Kind + the stack may need `colima start --memory 10`),
+   then `./mvnw clean verify` and `docker compose build` to have fresh images.
+2. Follow the brief (`hospital-appointment-claude-code-prompt.md`): `k8s/base` + `overlays/dev` + `overlays/prod`,
+   NGINX Ingress, ConfigMaps/Secrets from the configuration reference above, probes, `terminationGracePeriodSeconds`
+   ≥ 30 with a short `preStop` sleep, `securityContext.runAsNonRoot: true` / `runAsUser: 10001`,
+   `kind load docker-image` for offline runs, the `jenkins-deployer` ServiceAccount for phase 9.
+3. Repeat the phase-7 checks against the Ingress (the Python runner can be rebuilt from the list above).
+4. Commit (`feat(k8s): …`), update this file, summarise, wait for "go ahead".
 
-Phases 8–11 follow the original prompt in `hospital-appointment-claude-code-prompt.md` (RAM budget ≈ 12 GB:
-1 replica per service in the prod overlay, scale `hospital-dev` to 0 while testing prod, stop SonarQube /
-Prometheus / Grafana when not needed; build images on Linux only).
+Phases 9–11 follow the original prompt (RAM budget ≈ 12 GB: 1 replica per service in the prod overlay, scale
+`hospital-dev` to 0 while testing prod, stop SonarQube / Prometheus / Grafana when not needed; build images on
+Linux only).

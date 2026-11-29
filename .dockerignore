@@ -1,0 +1,17 @@
+# Build context = repository root. Send only what the Dockerfiles COPY.
+**/target/
+.git/
+.idea/
+.vscode/
+**/*.iml
+docs/
+postman/
+scripts/
+k8s/
+jenkins/
+docker/
+# Secrets must never end up in an image layer
+secrets/
+.env
+**/*.pem
+**/*.key
