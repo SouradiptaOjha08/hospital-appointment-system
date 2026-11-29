@@ -20,6 +20,9 @@ services:
       # Repository the pipeline job builds. Offline mode: file:///repo (the bind mount below), which also needs
       # JENKINS_EXTRA_JAVA_OPTS=-Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true (set in jenkins/.env).
       GIT_REPO_URL: ${GIT_REPO_URL:-https://github.com/SouradiptaOjha08/hospital-appointment-system.git}
+      # Private repository: credential "github" (token in jenkins/secrets/github-token), set by jenkins-setup.sh.
+      GITHUB_CREDENTIALS_ID: ${GITHUB_CREDENTIALS_ID:-}
+      GITHUB_USERNAME: ${GITHUB_USERNAME:-SouradiptaOjha08}
     # Group id that owns /var/run/docker.sock on the Docker host, so the jenkins user can use Docker
     # without running as root. Detected by scripts/jenkins-setup.sh and written to jenkins/.env.
     group_add:
@@ -32,6 +35,7 @@ services:
       - jenkins-admin-password
       - jenkins-kubeconfig
       - sonarqube-token
+      - github-token
     networks:
       - default
       - kind                   # reach the Kind API server and the Ingress by container name
@@ -62,6 +66,8 @@ secrets:
     file: ./secrets/jenkins-kubeconfig
   sonarqube-token:
     file: ./secrets/sonarqube-token
+  github-token:
+    file: ./secrets/github-token
 
 networks:
   kind:

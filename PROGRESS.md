@@ -252,8 +252,13 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 19. **RAM with SonarQube:** dev + Jenkins + SonarQube left ~1.5 GB free in the 8 GB VM; build 5's dev deploy took
     250 s (probe timeouts, one restart) instead of ~60 s. Run SonarQube only when needed and stop it afterwards
     (`docker compose -f jenkins/docker-compose.yml stop sonarqube`); keep prod at 0 during SonarQube runs.
-20. Offline mode is active in `jenkins/.env` (`GIT_REPO_URL=file:///repo`): `pollSCM` builds every local commit.
-    Switch to GitHub after pushing: `./scripts/jenkins-setup.sh` (without `--offline`).
+20. **Jenkins → GitHub needs a token:** the repository is private (anonymous API → 404), so build 6 (first run from
+    GitHub, after switching off offline mode) failed at checkout: "Authentication failed". Jenkins now has an
+    optional credential `github` read from `jenkins/secrets/github-token`; the owner creates a fine-grained PAT
+    (only this repository, Contents: read-only), writes it with
+    `read -rs T && printf %s "$T" > jenkins/secrets/github-token && unset T`, and re-runs
+    `./scripts/jenkins-setup.sh`, which then sets `GITHUB_CREDENTIALS_ID=github`. Until then: `--offline` mode
+    (builds the committed working copy; `pollSCM` then builds every local commit).
 21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen in the
     rollback test: login with auth-service on a wrong port). Worth a gateway error handler later.
 22. Docker Hub push path (`LOCAL_ONLY=false`) is written but untested (needs the owner's token).

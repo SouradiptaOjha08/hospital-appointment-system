@@ -32,6 +32,15 @@ credentials:
               id: sonarqube-token
               description: "SonarQube analysis token (scripts/sonarqube-setup.sh)"
               secret: "${readFile:/run/secrets/sonarqube-token}"
+          # Read-only GitHub token for the private repository (fine-grained PAT: this repo, Contents read-only).
+          # The job uses it only when GITHUB_CREDENTIALS_ID is set (scripts/jenkins-setup.sh does that once the
+          # file holds a real token); offline mode and public forks need no token.
+          - usernamePassword:
+              scope: GLOBAL
+              id: github
+              description: "GitHub fine-grained token, Contents: read-only"
+              username: "${GITHUB_USERNAME:-git}"
+              password: "${readFile:/run/secrets/github-token}"
           # Docker Hub (only for LOCAL_ONLY=false) is added by hand: Manage Jenkins > Credentials,
           # kind "Username with password", ID "dockerhub", password = a Docker Hub access token.
 
@@ -64,7 +73,10 @@ jobs:
           cpsScm {
             scm {
               git {
-                remote { url('${GIT_REPO_URL}') }
+                remote {
+                  url('${GIT_REPO_URL}')
+                  if ('${GITHUB_CREDENTIALS_ID:-}') { credentials('${GITHUB_CREDENTIALS_ID:-}') }
+                }
                 branch('*/main')
               }
             }
