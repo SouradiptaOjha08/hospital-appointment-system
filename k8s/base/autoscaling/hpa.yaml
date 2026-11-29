@@ -1,0 +1,23 @@
+# appointment-service does the most work per request (booking = 2 remote calls + a transaction), so it scales.
+# CPU utilisation is relative to the pod's cpu REQUEST (100m): 70 % = 70m on average across pods.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: appointment-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: appointment-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 120   # wait 2 min of low load before removing pods (default 5 min)

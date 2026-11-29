@@ -1,0 +1,50 @@
+# PROD: migrations only (no demo data), Swagger UI off, host hospital.local.
+# 1 replica per service because this runs on a laptop; on a real cluster use 2+ (with the PDBs in base).
+#   kubectl apply -k k8s/overlays/prod
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hospital-prod
+resources:
+  - ../../base
+
+labels:
+  - pairs: { hospital/env: prod }
+    includeTemplates: true
+
+configMapGenerator:
+  - name: hospital-config
+    behavior: merge
+    literals:
+      - API_DOCS_ENABLED=false
+      - CORS_ALLOWED_ORIGINS=https://hospital.local
+
+# appointment-service is absent on purpose: its replica count belongs to the HorizontalPodAutoscaler.
+replicas:
+  - { name: api-gateway, count: 1 }
+  - { name: auth-service, count: 1 }
+  - { name: patient-service, count: 1 }
+  - { name: doctor-service, count: 1 }
+
+images:
+  - name: hospital/api-gateway
+    newTag: local
+  - name: hospital/auth-service
+    newTag: local
+  - name: hospital/patient-service
+    newTag: local
+  - name: hospital/doctor-service
+    newTag: local
+  - name: hospital/appointment-service
+    newTag: local
+
+patches:
+  - target: { kind: HorizontalPodAutoscaler, name: appointment-service }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 2
+  - target: { kind: StatefulSet, name: mysql }
+    patch: |-
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 5Gi

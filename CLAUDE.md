@@ -25,12 +25,14 @@ explainable, so prefer conventional patterns and write non-obvious decisions int
 | | Mac M1, 8 GB (arm64) | Linux, 16 GB (x86_64) |
 |---|---|---|
 | Phases | 1–6 (done) | 7–11 |
-| Allowed | Maven builds/tests, `local` profile. Docker **only via Colima** (`colima start`) for short checks such as MySQL/Redis containers; stop it afterwards (`colima stop`) | Everything: Docker Engine (not Desktop), Compose, Kind, Jenkins, SonarQube, Prometheus, Grafana |
+| Allowed | Maven builds/tests, `local` profile. Docker **only via Colima** (`colima start`) for short checks such as MySQL/Redis containers; stop it afterwards (`colima stop`) | Everything: Docker via **Colima** too (`colima start`; VM 6 CPU / 8 GB), Compose, Kind, Jenkins, SonarQube, Prometheus, Grafana |
 | Never | build images for the cluster or push images (Mac images are arm64; the cluster is x86_64, Docker platform `linux/amd64`) | – |
 
 RAM budget on Linux ≈ 12 GB: 1 replica per service in the prod overlay; scale `hospital-dev` to 0 while testing
-prod; stop SonarQube/Prometheus/Grafana when not needed. The user's Colima on the Mac also starts their own
-3-node `kind-cluster`; leave it alone.
+prod; stop SonarQube/Prometheus/Grafana when not needed. On Linux the project deploys into the user's existing
+3-node Kind cluster `kind-cluster` (context `kind-kind-cluster`; their choice): never delete or recreate it.
+Colima cannot forward host ports < 1024 here, so reach the Ingress via
+`kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` + `Host` header (PROGRESS issue 12).
 
 ## Stack and versions (checked on Maven Central, Nov 2026)
 

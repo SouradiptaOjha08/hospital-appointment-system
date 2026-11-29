@@ -1,0 +1,15 @@
+# Stable in-cluster name: http://doctor-service:8083 (Kubernetes DNS, no service registry).
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-service
+  labels:
+    app.kubernetes.io/name: doctor-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: doctor-service
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http

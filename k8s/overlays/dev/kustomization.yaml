@@ -1,0 +1,45 @@
+# DEV: demo seed data, Swagger UI on, smaller CPU reservations, host dev.hospital.local.
+#   kubectl apply -k k8s/overlays/dev
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hospital-dev
+resources:
+  - ../../base
+
+labels:
+  - pairs: { hospital/env: dev }
+    includeTemplates: true
+
+configMapGenerator:
+  - name: hospital-config
+    behavior: merge
+    literals:
+      - FLYWAY_LOCATIONS=classpath:db/migration,classpath:db/seed   # demo users/doctors/patients (README)
+      - API_DOCS_ENABLED=true
+
+# Image tags: Jenkins runs `kustomize edit set image hospital/<service>=<registry>/<service>:<git-sha>-<build>`.
+# "local" = images built on this machine and copied into Kind with `kind load docker-image`.
+images:
+  - name: hospital/api-gateway
+    newTag: local
+  - name: hospital/auth-service
+    newTag: local
+  - name: hospital/patient-service
+    newTag: local
+  - name: hospital/doctor-service
+    newTag: local
+  - name: hospital/appointment-service
+    newTag: local
+
+patches:
+  - target: { kind: Ingress, name: hospital }
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: dev.hospital.local
+  # Dev reserves less CPU so dev and prod fit on one laptop (limits stay the same).
+  - target: { kind: Deployment, labelSelector: "app.kubernetes.io/component=backend" }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 50m

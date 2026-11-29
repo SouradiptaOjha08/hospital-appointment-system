@@ -1,0 +1,15 @@
+# Stable in-cluster name: http://appointment-service:8084 (Kubernetes DNS, no service registry).
+apiVersion: v1
+kind: Service
+metadata:
+  name: appointment-service
+  labels:
+    app.kubernetes.io/name: appointment-service
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: appointment-service
+  ports:
+    - name: http
+      port: 8084
+      targetPort: http

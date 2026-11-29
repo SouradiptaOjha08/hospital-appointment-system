@@ -1,0 +1,51 @@
+# Application layer: everything Jenkins (jenkins-deployer) applies with `kubectl apply -k k8s/overlays/<env>`.
+# Not here (k8s/platform, admin only): Namespace, ResourceQuota, LimitRange, RBAC.
+# Not in Git at all: the Secrets hospital-db and hospital-jwt (scripts/k8s-create-secrets.sh).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs: { app.kubernetes.io/part-of: hospital }
+    includeTemplates: true      # also on pods; selectors stay untouched (they are immutable)
+
+resources:
+  - mysql/statefulset.yaml
+  - mysql/service.yaml
+  - redis/deployment.yaml
+  - redis/service.yaml
+  - auth-service/deployment.yaml
+  - auth-service/service.yaml
+  - patient-service/deployment.yaml
+  - patient-service/service.yaml
+  - doctor-service/deployment.yaml
+  - doctor-service/service.yaml
+  - appointment-service/deployment.yaml
+  - appointment-service/service.yaml
+  - api-gateway/deployment.yaml
+  - api-gateway/service.yaml
+  - ingress/ingress.yaml
+  - autoscaling/hpa.yaml
+  - autoscaling/pdb.yaml
+
+# Generated ConfigMaps get a content hash in their name (hospital-config-<hash>) and every reference is
+# rewritten, so changing a value creates a new ConfigMap and rolls the pods that use it.
+configMapGenerator:
+  - name: hospital-config       # non-secret settings for all five services (keys: PROGRESS.md config table)
+    literals:
+      - SPRING_PROFILES_ACTIVE=k8s
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - AUTH_SERVICE_URL=http://auth-service:8081
+      - PATIENT_SERVICE_URL=http://patient-service:8082
+      - DOCTOR_SERVICE_URL=http://doctor-service:8083
+      - APPOINTMENT_SERVICE_URL=http://appointment-service:8084
+      - FLYWAY_LOCATIONS=classpath:db/migration
+      - API_DOCS_ENABLED=false
+      - CORS_ALLOWED_ORIGINS=http://localhost:3000
+      - RATE_LIMIT_REPLENISH_RATE=10
+      - RATE_LIMIT_BURST_CAPACITY=20
+  - name: mysql-init
+    files:
+      - mysql/01-create-schemas.sh

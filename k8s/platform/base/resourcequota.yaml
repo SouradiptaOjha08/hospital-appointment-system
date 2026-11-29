@@ -1,0 +1,17 @@
+# Upper bound for everything in the namespace, so one environment cannot starve the laptop.
+# Sized for: 5 services (256Mi request / 512Mi limit) + 2 extra appointment-service pods from the HPA
+# + 1 surge pod during a rolling update + MySQL + Redis, with some headroom.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: hospital-quota
+spec:
+  hard:
+    requests.cpu: "3"
+    requests.memory: 4Gi
+    limits.cpu: "12"
+    limits.memory: 8Gi
+    pods: "20"
+    persistentvolumeclaims: "2"
+    services.loadbalancers: "0"   # only the Ingress is exposed
+    services.nodeports: "0"

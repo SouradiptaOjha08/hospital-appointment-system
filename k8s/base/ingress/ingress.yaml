@@ -1,0 +1,21 @@
+# The only way into the namespace: NGINX Ingress -> api-gateway. Everything else is ClusterIP.
+# Host per environment (overlay patch): prod hospital.local, dev dev.hospital.local -> both in /etc/hosts.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hospital
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: hospital.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http

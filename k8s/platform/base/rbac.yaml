@@ -1,0 +1,59 @@
+# Identity Jenkins deploys with. Least privilege: only the namespaced kinds that `kubectl apply -k
+# k8s/overlays/<env>`, `kubectl rollout status|undo` and `kubectl scale` touch, in THIS namespace only.
+# No delete, no Secrets (they are created once by an admin), no RBAC, no cluster-scoped objects.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-deployer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: jenkins-deployer
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale", "statefulsets/scale"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "controllerrevisions"]   # read by rollout status / undo / history
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["services", "configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "persistentvolumeclaims"]   # troubleshooting from the pipeline
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-deployer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: jenkins-deployer
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-deployer
+---
+# Long-lived token for the Jenkins kubeconfig (scripts/k8s-deployer-kubeconfig.sh).
+# Revoke it by deleting this Secret; a new token is issued when it is re-applied.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jenkins-deployer-token
+  annotations:
+    kubernetes.io/service-account.name: jenkins-deployer
+type: kubernetes.io/service-account-token

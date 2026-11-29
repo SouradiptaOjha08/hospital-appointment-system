@@ -34,7 +34,8 @@ services:
       APPOINTMENT_DB_PASSWORD: ${APPOINTMENT_DB_PASSWORD:?}
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+      # Same script the Kubernetes MySQL StatefulSet uses (one copy, kept next to the k8s manifests).
+      - ./k8s/base/mysql/01-create-schemas.sh:/docker-entrypoint-initdb.d/01-create-schemas.sh:ro
     healthcheck:
       # 127.0.0.1 (TCP) on purpose: during first-time init MySQL runs without networking,
       # so this only turns healthy once the init script has finished and the real server is up.

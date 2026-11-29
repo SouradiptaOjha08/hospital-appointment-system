@@ -1,0 +1,82 @@
+# patient-service: Patient profiles.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: patient-service
+  labels:
+    app.kubernetes.io/name: patient-service
+    app.kubernetes.io/component: backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5             # old ReplicaSets kept for `kubectl rollout undo`
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: patient-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0                 # never fewer ready pods than desired during a rollout
+      maxSurge: 1                       # start one new pod, wait until it is ready, then stop an old one
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: patient-service
+        app.kubernetes.io/component: backend
+    spec:
+      # preStop sleep (10 s) + Spring graceful shutdown (20 s) + margin
+      terminationGracePeriodSeconds: 45
+      automountServiceAccountToken: false   # the app never talks to the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001                    # the user created in the Dockerfile
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: patient-service
+          image: hospital/patient-service:local      # overlays / Jenkins replace name and tag (kustomize images)
+          ports:
+            - name: http
+              containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: hospital-config       # SPRING_PROFILES_ACTIVE=k8s, hosts, service URLs, flags
+          env:
+            - name: DB_USERNAME
+              value: patient_user
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: hospital-db, key: PATIENT_DB_PASSWORD }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }   # what the scheduler reserves; HPA % is relative to cpu
+            limits: { cpu: "1", memory: 512Mi }      # heap = 75 % of 512Mi (-XX:MaxRAMPercentage=75)
+          # Slow JVM start: liveness/readiness only begin once this succeeds (up to 5 s x 36 = 3 min).
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          # Restart the container only if the app itself is broken (never because a dependency is down).
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Take the pod out of the Service while it cannot serve (e.g. database unreachable).
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              sleep: { seconds: 10 }        # let the Service/Ingress stop routing here before shutdown starts
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: tmp                       # Tomcat/Netty temp files; the root filesystem is read-only
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }

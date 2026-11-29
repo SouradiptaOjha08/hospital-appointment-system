@@ -1,0 +1,10 @@
+# Platform layer: applied ONCE per environment by a cluster admin (./scripts/kind-setup.sh), never by Jenkins.
+# Namespaces are cluster-scoped and RBAC objects can only grant what their creator holds, so the
+# least-privilege jenkins-deployer account cannot apply these itself (ADR 25).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - resourcequota.yaml
+  - limitrange.yaml
+  - rbac.yaml

@@ -1,0 +1,24 @@
+# Voluntary disruptions (node drain, cluster upgrade) must leave at least one pod running.
+# With 1 replica this makes a drain WAIT until a second pod exists elsewhere; run 2+ replicas in real prod.
+# AlwaysAllow: a crash-looping pod never blocks a drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api-gateway
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: appointment-service
+spec:
+  minAvailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: appointment-service

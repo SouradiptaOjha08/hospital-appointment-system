@@ -1,0 +1,12 @@
+# Defaults for containers that do not declare resources (with a ResourceQuota on limits/requests,
+# such a pod would otherwise be rejected), plus a ceiling per container.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: hospital-limits
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 50m, memory: 128Mi }
+      default: { cpu: 500m, memory: 256Mi }
+      max: { cpu: "2", memory: 1536Mi }

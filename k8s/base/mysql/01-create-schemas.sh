@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs ONCE, when the MySQL data volume is empty (official image: /docker-entrypoint-initdb.d).
 # One schema + one user per service (database-per-service); each user can only touch its own schema.
-# Passwords come from the container environment (docker-compose.yml <- .env), never from this file.
+# Passwords come from the container environment, never from this file:
+# Compose: docker-compose.yml <- .env. Kubernetes: the hospital-db Secret (see k8s/base/mysql/statefulset.yaml).
 set -euo pipefail
 
 mysql --protocol=socket -uroot -p"${MYSQL_ROOT_PASSWORD}" <<SQL

@@ -97,6 +97,25 @@ docker compose up -d --build --wait
 Same URL (only the gateway is published on the host). Stop with `docker compose down` (`-v` also deletes the
 MySQL volume). The first `up` creates the four schemas and users and loads the demo seed.
 
+### Kubernetes (Kind, Kustomize, NGINX Ingress)
+
+```bash
+./scripts/kind-setup.sh
+```
+
+```bash
+./scripts/k8s-create-secrets.sh hospital-dev
+```
+
+```bash
+kubectl apply -k k8s/overlays/dev
+```
+
+Images come from `kind load docker-image hospital/<service>:local --name kind-cluster` (after
+`docker compose build`) or a registry. Add `127.0.0.1 hospital.local dev.hospital.local` to `/etc/hosts`, then
+open `http://dev.hospital.local/swagger-ui.html`. Prod: the same with `hospital-prod` / `k8s/overlays/prod`
+(no demo data, no Swagger UI).
+
 Run all tests and the 80 % coverage gate:
 
 ```bash
@@ -173,5 +192,5 @@ API collection: [`postman/`](postman/) (import the collection and one of the two
 
 ## Status
 
-Phases 1–7 (code, tests, API docs, Docker + Compose) are done; phases 8–11 (Kubernetes, Jenkins, monitoring, guides) follow.
+Phases 1–8 (code, tests, API docs, Docker + Compose, Kubernetes) are done; phases 9–11 (Jenkins, monitoring, guides) follow.
 See [PROGRESS.md](PROGRESS.md) for what was verified and how.

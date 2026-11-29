@@ -9,7 +9,6 @@ postman/
 scripts/
 k8s/
 jenkins/
-docker/
 # Secrets must never end up in an image layer
 secrets/
 .env

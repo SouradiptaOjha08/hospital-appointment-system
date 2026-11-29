@@ -1,7 +1,7 @@
 # PROGRESS
 
-Last updated: 2026-11-29, end of phase 7 (first phase on the Linux machine). Branch `main`.
-Start a new session with: **"Read PROGRESS.md and continue from phase 8"** (read `CLAUDE.md` too, then run
+Last updated: 2026-11-29, end of phase 8. Branch `main`.
+Start a new session with: **"Read PROGRESS.md and continue from phase 9"** (read `CLAUDE.md` too, then run
 `./mvnw clean verify` before writing anything new).
 
 ## Phases
@@ -15,8 +15,8 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 8"** (read
 | 5 | Appointment service | ✅ | `f08adb0` |
 | 6 | API docs + handover | ✅ | see `git log` (docs, Swagger, Postman, this file) |
 | 7 | Docker + Docker Compose | ✅ | `feat(docker)` commit, see `git log` |
-| 8 | Kubernetes (Kind + Kustomize) | ⏭ next | |
-| 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ⏳ | |
+| 8 | Kubernetes (Kind + Kustomize) | ✅ | `feat(k8s)` commit, see `git log` |
+| 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ⏭ next | |
 | 10 | Monitoring (Prometheus, Grafana) | ⏳ | |
 | 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏳ (docs/12 already written) | |
 
@@ -81,8 +81,37 @@ JVMs in UTC inside the containers. Check script: a Python runner, not committed 
 - **Found and fixed:** the Maven wrapper failed its SHA-256 check in the JDK image (no `unzip` → it fetches the
   `.tar.gz`, the pin is for the `.zip`). The build stage installs `unzip` (ADR 23).
 
-**Not verified yet:** Kubernetes, Jenkins, SonarQube, Trivy, Prometheus/Grafana (phases 8–10). No image has been
-pushed to Docker Hub yet (images are tagged `hospital/<service>:local`; set `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`).
+**Phase 8, Kubernetes** (the user's existing Kind cluster `kind-cluster`, k8s v1.33.1, 1 control plane + 2 workers,
+inside Colima; images copied with `kind load docker-image`; checks via `scripts/e2e-check.py` through the NGINX
+Ingress, reached with `kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` + `Host` header,
+see open issue 12):
+- `./scripts/kind-setup.sh`: ingress-nginx v1.15.1 (pinned to the control-plane node), metrics-server v0.9.1
+  (`--kubelet-insecure-tls`), `k8s/platform/{dev,prod}`. Idempotent (re-ran it twice).
+- dev: `kubectl apply -k k8s/overlays/dev` (server dry-run clean, `kubectl diff` empty after apply). First install
+  2 min (MySQL image pull 72 s; services restart a few times until MySQL is ready). Fresh MySQL volume: init script
+  ran, 0 restarts. Rolling restart of all five: 57 s.
+- dev through the Ingress, `scripts/e2e-check.py` all: **18/18** (flow 13, race 3 × (1 × 201 + 9 × 409),
+  idempotency 6 × 201 → 1 appointment, rate limit 20 × 200 + 20 × 429). Unknown Host → 404 from NGINX.
+- Zero downtime: 452 requests during `rollout restart deploy/api-gateway` → 452 × 200.
+- Rollback (as `jenkins-deployer`): image tag that does not exist → new pod `ErrImagePull`, old pod kept serving
+  (200), `rollout status` timed out, `rollout undo` restored `:local`.
+- HPA: idle → 1 pod; 16 threads directly on appointment-service (728 req/s, 0 errors) → 1 → 3 within ~15 s;
+  load stopped → back to 1 after the 120 s window.
+- RBAC with the generated kubeconfig (`scripts/k8s-deployer-kubeconfig.sh`): can patch/create deployments, ingresses,
+  HPA, `deployments/scale`, read replicasets/pods/logs; cannot delete anything, read Secrets, exec, create roles,
+  patch quotas, or touch the other namespace / nodes. A real `apply -k` and `rollout undo` worked with it.
+- prod (`apply -k k8s/overlays/prod` as `jenkins-deployer`, dev scaled to 0 first): ready in 50 s; migrations only
+  (seed user `priya` → 401), Swagger UI and `/v3/api-docs` → 404, register + login + `auth/me` + patient profile
+  201, departments `[]`. Quota used: requests 750m / 1856Mi, limits 7500m / 3712Mi, 7 pods.
+- Scale to 0 and back (dev): PVC kept the data (10 appointments, 19 users), flow 13/13 again.
+- Compose re-checked from an empty volume after moving the init script: 13/13.
+- **Found and fixed:** MySQL init script from a ConfigMap (mode 0644) was *sourced* by the entrypoint and its
+  `set -euo pipefail` killed MySQL's first start → `defaultMode: 0555` (ADR 24). ingress-nginx v1.15.1 kind manifest
+  scheduled the controller on a worker (no host ports) → nodeSelector patch in the setup script (ADR 26).
+
+**Not verified yet:** Jenkins, SonarQube, Trivy, Prometheus/Grafana (phases 9–10). No image has been pushed to
+Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
+`images:` block in each overlay).
 
 ## Configuration reference
 
@@ -121,10 +150,19 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   `*.pem` is git-ignored).
 - Images worked with: `mysql:8.4` (8.4.13), `redis:7.4-alpine`, `eclipse-temurin:21-jdk` / `21-jre` (Ubuntu 26.04).
 - Phase-7 files: `<service>/Dockerfile` (build context = repo root), `.dockerignore`, `docker-compose.yml`,
-  `docker/mysql/init/01-create-schemas.sh` (reads passwords from env), `.env.example`,
+  `k8s/base/mysql/01-create-schemas.sh` (MySQL init, shared with k8s since phase 8; reads passwords from env), `.env.example`,
   `scripts/generate-dev-secrets.sh` (creates git-ignored `.env` and `secrets/jwt-private.pem`).
-- Compose memory limit 512 MiB per service (heap = 75 %); doctor-service is closest to it (~408 MiB). In k8s start
-  with `requests.memory: 384Mi`, `limits.memory: 512Mi` and watch for OOMKilled.
+- Compose memory limit 512 MiB per service (heap = 75 %); doctor-service is closest to it (~408 MiB).
+- Phase-8 files: `kind/kind-cluster.yaml`; `k8s/platform/{base,dev,prod}` (admin, once: namespace, quota,
+  limitrange, jenkins-deployer RBAC + token); `k8s/base` (workloads, generated `hospital-config` + `mysql-init`
+  ConfigMaps); `k8s/overlays/{dev,prod}`; `k8s/secrets.example.yaml`; scripts `kind-setup.sh`,
+  `k8s-create-secrets.sh <ns>`, `k8s-deployer-kubeconfig.sh <file> [--internal]`, `e2e-check.py`.
+- k8s resources: Spring services 100m/256Mi request (dev overlay: 50m), 1 CPU/512Mi limit; MySQL 200m/512Mi →
+  2/1Gi, PVC 2Gi (prod 5Gi); Redis 50m/64Mi → 500m/128Mi. Hosts: prod `hospital.local`, dev `dev.hospital.local`.
+- Scale an environment to 0 and back (appointment-service has no `replicas` field, and the HPA does nothing at 0,
+  so `apply -k` alone leaves it at 0):
+  `kubectl -n hospital-dev scale deploy --all --replicas=0 && kubectl -n hospital-dev scale sts mysql --replicas=0`;
+  back: the same with `--replicas=1`.
 
 ## Open issues and known gaps
 
@@ -145,8 +183,24 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 10. This machine's `~/.docker/config.json` had `"credsStore": "desktop"` (Docker Desktop helper, not installed),
     which broke every pull; the line was removed (backup `config.json.bak`). Docker Hub login (phase 9) will store
     credentials in the file unless a credential helper is configured.
-11. Colima here also runs the user's own `kind-cluster` (control plane + 2 workers, ~1.4 GB). Leave it alone;
-    phase 8 creates its own Kind cluster.
+11. The project uses the user's existing Kind cluster `kind-cluster` (the user chose to reuse it, 2026-11-29);
+    `kind/kind-cluster.yaml` describes the same shape for a fresh machine. The setup script added the label
+    `ingress-ready=true` to its control-plane node and installed ingress-nginx and metrics-server into it.
+12. **Host ports 80/443 do not reach the Ingress on this machine:** Colima's SSH port forwarder runs as the user, and
+    Linux does not let unprivileged processes bind ports < 1024 (6443 and 8080 are forwarded fine). It works inside
+    the VM. Fix (needs sudo, the user's call): `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80` (persist in
+    `/etc/sysctl.d/`), restart Colima, and add `127.0.0.1 hospital.local dev.hospital.local` to `/etc/hosts`.
+    Until then: `kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` and a `Host` header.
+13. **prod has no admin user** (migrations only, no seed), so nobody can create doctors there and the prod smoke
+    test (phase 9) cannot book. Needs a decision: e.g. a bootstrap admin created at startup from a Secret
+    (auth-service code + tests), or a one-off Kubernetes Job inserting an admin with a BCrypt hash from a Secret.
+14. ingress-nginx is retired (final release v1.15.1, March 2026, no further security fixes); Gateway API is the
+    successor (ADR 26).
+15. HPA in dev reacts to JVM warm-up: with the dev CPU request of 50m the 70 % target is 35m, which JIT/startup can
+    exceed briefly (it scaled to 3 once right after the first install, then back). Prod uses 100m.
+16. PDBs with 1 replica show "allowed disruptions 0": a `kubectl drain` waits until a second pod exists. Intended
+    (documented in the manifest); use 2+ replicas on a real cluster.
+17. jenkins-deployer has no delete right, so old generated ConfigMaps (`hospital-config-<hash>`) accumulate.
 
 ## Lessons from the Mac checks (useful on Linux too)
 
@@ -157,17 +211,18 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   CORS calls the origin malformed).
 - Re-stubbing a Mockito mock that already has an answer: use `doThrow(...).when(mock).call(...)`.
 
-## Next steps: phase 8 (Kubernetes, Kind + Kustomize)
+## Next steps: phase 9 (Jenkins)
 
-1. `colima start` (6 CPU / 8 GB is the current VM size; Kind + the stack may need `colima start --memory 10`),
-   then `./mvnw clean verify` and `docker compose build` to have fresh images.
-2. Follow the brief (`hospital-appointment-claude-code-prompt.md`): `k8s/base` + `overlays/dev` + `overlays/prod`,
-   NGINX Ingress, ConfigMaps/Secrets from the configuration reference above, probes, `terminationGracePeriodSeconds`
-   ≥ 30 with a short `preStop` sleep, `securityContext.runAsNonRoot: true` / `runAsUser: 10001`,
-   `kind load docker-image` for offline runs, the `jenkins-deployer` ServiceAccount for phase 9.
-3. Repeat the phase-7 checks against the Ingress (the Python runner can be rebuilt from the list above).
-4. Commit (`feat(k8s): …`), update this file, summarise, wait for "go ahead".
+1. `colima start`; `kubectl config use-context kind-kind-cluster`; `./scripts/kind-setup.sh` (idempotent);
+   `./mvnw clean verify`. Dev runs with 1 replica each, prod is scaled to 0 (see the scale commands above).
+2. Decide open issue 13 (prod admin) with the user before writing the prod smoke test.
+3. Follow the brief: `jenkins/Dockerfile` (JDK 21, Maven, Docker CLI, kubectl, kustomize, trivy) + `plugins.txt`,
+   `Jenkinsfile` with the 12 stages, SonarQube in Docker (`RUN_SONAR` parameter), Trivy, `LOCAL_ONLY` → `kind load`,
+   deploy with `kustomize edit set image` + `kubectl apply -k` using the kubeconfig from
+   `./scripts/k8s-deployer-kubeconfig.sh jenkins-kubeconfig --internal` (Jenkins container on the `kind` network),
+   smoke test (can reuse `scripts/e2e-check.py flow` for dev), automatic `rollout undo` on failure.
+4. Commit (`ci: …`), update this file, summarise, wait for "go ahead".
 
-Phases 9–11 follow the original prompt (RAM budget ≈ 12 GB: 1 replica per service in the prod overlay, scale
+Phases 10–11 follow the original prompt (RAM budget ≈ 12 GB: 1 replica per service in the prod overlay, scale
 `hospital-dev` to 0 while testing prod, stop SonarQube / Prometheus / Grafana when not needed; build images on
 Linux only).
