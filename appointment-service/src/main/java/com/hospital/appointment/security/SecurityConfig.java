@@ -2,10 +2,13 @@ package com.hospital.appointment.security;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
+import org.springframework.cache.Cache;
+import org.springframework.cache.concurrent.ConcurrentMapCache;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -15,6 +18,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -26,11 +30,24 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 public class SecurityConfig {
 
-    /** Public keys are downloaded from auth-service on first use and cached (not at startup). */
+    /**
+     * Public keys are downloaded from auth-service on first use (not at startup) and kept in a
+     * cache WITHOUT expiry. Spring's default keeps them only ~5 minutes; during an auth-service
+     * outage every valid token then failed after 5 minutes (PROGRESS issue 24). With this cache the
+     * keys are fetched again only when a token names a key id ("kid") that is not in the cached set,
+     * i.e. after a key rotation. See ADR 32.
+     */
     @Bean
     JwtDecoder jwtDecoder(@Value("${hospital.security.jwk-set-uri}") String jwkSetUri,
                           @Value("${hospital.security.issuer}") String issuer) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        return buildJwtDecoder(jwkSetUri, issuer, new ConcurrentMapCache("jwks"));
+    }
+
+    /** The cache is a parameter so a test can check that the key set really lands in it. */
+    static JwtDecoder buildJwtDecoder(String jwkSetUri, String issuer, Cache keyCache) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri)
+                .cache(keyCache)
+                .build();
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
         return decoder;
     }
@@ -64,7 +81,16 @@ public class SecurityConfig {
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
                         .authenticationEntryPoint(problemHandlers)
-                        .accessDeniedHandler(problemHandlers))
+                        .accessDeniedHandler(problemHandlers)
+                        // Spring's default failure handler rethrows AuthenticationServiceException (the keys
+                        // could not be fetched) and the client got a generic 500. Ours answers 503 instead.
+                        .withObjectPostProcessor(new ObjectPostProcessor<BearerTokenAuthenticationFilter>() {
+                            @Override
+                            public <O extends BearerTokenAuthenticationFilter> O postProcess(O filter) {
+                                filter.setAuthenticationFailureHandler(problemHandlers);
+                                return filter;
+                            }
+                        }))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(problemHandlers)
                         .accessDeniedHandler(problemHandlers));

@@ -22,15 +22,15 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (rea
 
 ## What was verified, and how
 
-**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 195 tests:
+**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 223 tests:
 
 | Module | Tests | Line coverage (gate 80 %) |
 |---|---|---|
-| api-gateway | 26 | 97.5 % |
+| api-gateway | 33 | 96.5 % |
 | auth-service | 38 | 95.6 % |
-| patient-service | 15 | 91.7 % |
-| doctor-service | 37 | 93.0 % |
-| appointment-service | 79 | 94.0 % |
+| patient-service | 22 | 92.7 % |
+| doctor-service | 44 | 93.5 % |
+| appointment-service | 86 | 94.3 % |
 
 Coverage is measured per module (JaCoCo `check`, BUNDLE, LINE ≥ 0.80, only `*Application` excluded). The gate
 was proven to fail the build by adding an untested class (phase 2). Tests run with `-Duser.timezone=Asia/Kolkata`.
@@ -300,11 +300,11 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `read -rs T && printf %s "$T" > jenkins/secrets/github-token && unset T`, and re-runs
     `./scripts/jenkins-setup.sh`, which then sets `GITHUB_CREDENTIALS_ID=github`. Until then: `--offline` mode
     (builds the committed working copy; `pollSCM` then builds every local commit).
-21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen again in
+21. **(FIXED 2026-11-30, ADR 32: 503 + Retry-After ProblemDetail via `UnavailableBackendExceptionHandler`)** The gateway answered **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen again in
     phase 11: login during an auth-service outage, see 24) (seen in the
     rollback test: login with auth-service on a wrong port). Worth a gateway error handler later.
 22. Docker Hub push path (`LOCAL_ONLY=false`) is written but untested (needs the owner's token).
-24. **auth-service outage = full API outage after ~5 min, answered as 500** (measured 2026-11-30 while documenting,
+24. **(FIXED 2026-11-30, ADR 32)** **auth-service outage = full API outage after ~5 min, answered as 500** (measured 2026-11-30 while documenting,
     phase 11): with auth-service scaled to 0 and a token issued before, `patients/me` and `appointments` stayed 200
     for ~4 min, then 500; `doctors/1` was 500 from the first minute; login 500 throughout. Cause: the four Spring
     MVC services build `NimbusJwtDecoder.withJwkSetUri(...)` with Spring's default JWK-set cache (5 min); after
@@ -314,7 +314,13 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     to decide): (a) give each decoder a longer-lived cache (`JwkSetUriJwtDecoderBuilder.cache(Cache)`) so valid
     tokens keep working until they expire (60 min) during an auth outage; (b) map
     `AuthenticationServiceException` to 503 + `Retry-After`; (c) issue 21 for the gateway (503 for unreachable
-    routes).
+    routes). **Owner chose "fix it now"; all three done.** Re-measured in dev with the same test (auth-service at 0
+    for 7 min, caches warmed first): `patients/me`, `appointments`, `doctors/1` **200 at +1/+3/+5/+7 min**; login
+    **503** + `Retry-After: 10` ProblemDetail (`instance` /api/auth/login, correlation ID kept); login 200 after
+    auth-service returned. 28 new tests (key cache, rotation, 503 vs 401, gateway unreachable route and
+    unreachable JWKS); with the fix removed the cache test fails and the 503 test errors with the original
+    `AuthenticationServiceException`. Remaining trade-offs in ADR 32 (unknown `kid` empties the cache; a pod
+    started during an auth outage has no keys and answers 503).
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
