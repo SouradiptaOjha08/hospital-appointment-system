@@ -354,6 +354,11 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `/actuator/metrics` and `/env` are 401. Fix if wanted: an Ingress rule/annotation that blocks `/actuator/**`
     except health from outside (Prometheus scrapes pods directly inside the cluster, so it does not need the
     Ingress). Not fixed.
+31. **Cache hit/miss metrics always read 0** (found while documenting A10): doctor-service exports
+    `cache_gets_total{result=hit|miss}` for the four caches, but the Redis cache manager does not record statistics
+    unless `spring.cache.redis.enable-statistics: true`, so after three `GET /api/doctors/1` calls (200, served from
+    Redis) the counters stay `0.0`. The dashboard has no cache panel, so nothing shows wrong numbers today. Fix if
+    wanted: set the property in doctor-service `application.yml` and add a hit-ratio panel. Not fixed.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
