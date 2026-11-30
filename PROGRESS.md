@@ -300,9 +300,21 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `read -rs T && printf %s "$T" > jenkins/secrets/github-token && unset T`, and re-runs
     `./scripts/jenkins-setup.sh`, which then sets `GITHUB_CREDENTIALS_ID=github`. Until then: `--offline` mode
     (builds the committed working copy; `pollSCM` then builds every local commit).
-21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen in the
+21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen again in
+    phase 11: login during an auth-service outage, see 24) (seen in the
     rollback test: login with auth-service on a wrong port). Worth a gateway error handler later.
 22. Docker Hub push path (`LOCAL_ONLY=false`) is written but untested (needs the owner's token).
+24. **auth-service outage = full API outage after ~5 min, answered as 500** (measured 2026-11-30 while documenting,
+    phase 11): with auth-service scaled to 0 and a token issued before, `patients/me` and `appointments` stayed 200
+    for ~4 min, then 500; `doctors/1` was 500 from the first minute; login 500 throughout. Cause: the four Spring
+    MVC services build `NimbusJwtDecoder.withJwkSetUri(...)` with Spring's default JWK-set cache (5 min); after
+    expiry the refetch gets "Connection refused", the decoder throws `AuthenticationServiceException`, which
+    Spring Security rethrows (server-side failure, not a 401) → servlet error → generic 500 (no ProblemDetail).
+    The gateway's reactive decoder kept its keys; its only 500s were the logins (issue 21). Not fixed yet (owner
+    to decide): (a) give each decoder a longer-lived cache (`JwkSetUriJwtDecoderBuilder.cache(Cache)`) so valid
+    tokens keep working until they expire (60 min) during an auth outage; (b) map
+    `AuthenticationServiceException` to 503 + `Retry-After`; (c) issue 21 for the gateway (503 for unreachable
+    routes).
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
