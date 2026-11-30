@@ -332,6 +332,10 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `GlobalExceptionHandler.createResponseEntity` (auth, patient, doctor, appointment): about:blank becomes
     `.../problems/<reason-phrase-slug>` (e.g. `bad-request`, `method-not-allowed`); tests `ApiConventionsTest`.
     `./mvnw clean verify`: 235 tests green.
+27. The gateway's **429 has an empty body** (Spring Cloud Gateway `RequestRateLimiter` default) and no
+    `Retry-After`, unlike every other error (ProblemDetail). Found while documenting A04 (30 parallel requests:
+    20 × 200, 10 × 429 with `X-RateLimit-*` headers, `Content-Length: 0`). Not fixed; clients still get status +
+    headers. Fix if wanted: a small gateway filter/handler that writes the ProblemDetail and `Retry-After: 1`.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
