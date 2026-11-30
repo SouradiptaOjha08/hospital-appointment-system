@@ -134,7 +134,7 @@ dev → smoke test → approval → prod, with automatic rollback. SonarQube (op
 ```
 
 ```bash
-python3 scripts/load-test.py
+./scripts/load-test.sh
 ```
 
 Grafana at `http://grafana.hospital.local` (add `127.0.0.1 grafana.hospital.local prometheus.hospital.local` to

@@ -18,7 +18,7 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (rea
 | 8 | Kubernetes (Kind + Kustomize) | ✅ | `feat(k8s)` commit, see `git log` |
 | 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ✅ | `ci:` commit, see `git log` |
 | 10 | Monitoring (Prometheus, Grafana) | ✅ | `feat(monitoring)` commit, see `git log` |
-| 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏭ next (docs/12 already written) | |
+| 11 | Documentation: revised brief (learning guide + manual deployment), see below | 🔄 in progress: 11.1 done | 11.1: `refactor(scripts)` |
 
 ## What was verified, and how
 
@@ -82,7 +82,7 @@ JVMs in UTC inside the containers. Check script: a Python runner, not committed 
   `.tar.gz`, the pin is for the `.zip`). The build stage installs `unzip` (ADR 23).
 
 **Phase 8, Kubernetes** (the user's existing Kind cluster `kind-cluster`, k8s v1.33.1, 1 control plane + 2 workers,
-inside Colima; images copied with `kind load docker-image`; checks via `scripts/e2e-check.py` through the NGINX
+inside Colima; images copied with `kind load docker-image`; checks via `scripts/e2e-check.py` (bash `e2e-check.sh` since phase 11) through the NGINX
 Ingress, reached with `kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8088:80` + `Host` header,
 see open issue 12):
 - `./scripts/kind-setup.sh`: ingress-nginx v1.15.1 (pinned to the control-plane node), metrics-server v0.9.1
@@ -90,7 +90,7 @@ see open issue 12):
 - dev: `kubectl apply -k k8s/overlays/dev` (server dry-run clean, `kubectl diff` empty after apply). First install
   2 min (MySQL image pull 72 s; services restart a few times until MySQL is ready). Fresh MySQL volume: init script
   ran, 0 restarts. Rolling restart of all five: 57 s.
-- dev through the Ingress, `scripts/e2e-check.py` all: **18/18** (flow 13, race 3 × (1 × 201 + 9 × 409),
+- dev through the Ingress, `scripts/e2e-check.py` (now `e2e-check.sh`) all: **18/18** (flow 13, race 3 × (1 × 201 + 9 × 409),
   idempotency 6 × 201 → 1 appointment, rate limit 20 × 200 + 20 × 429). Unknown Host → 404 from NGINX.
 - Zero downtime: 452 requests during `rollout restart deploy/api-gateway` → 452 × 200.
 - Rollback (as `jenkins-deployer`): image tag that does not exist → new pod `ErrImagePull`, old pod kept serving
@@ -151,7 +151,7 @@ Grafana 13.3.2 in namespace `monitoring`; ~300 MiB together):
   Every dashboard query returned data (request rate, p95, heap, restarts, HPA replicas, CPU per pod).
 - Grafana (through the Ingress): health ok, anonymous API 401, datasource health "Successfully queried the
   Prometheus API", dashboard "Hospital services" (11 panels) provisioned in folder "Hospital" and set as home.
-- **Load test** (`python3 scripts/load-test.py`, 8 demo users × 2 threads, 240 s through `http://dev.hospital.local`):
+- **Load test** (`python3 scripts/load-test.py`, now `scripts/load-test.sh`, 8 demo users × 2 threads, 240 s through `http://dev.hospital.local`):
   36,819 × 200 + 341,524 × 429 (gateway rate limiter, by design), 0 × 5xx, 0 connection errors. HPA: 1 → 3 within
   20 s (CPU 854 % of the 50m dev request), p95 of appointment-service 113 ms at the peak → 15 ms once 3 pods
   served it; after the load CPU 6 %, back to 1 pod after ~2 min (stabilization window 120 s).
@@ -159,6 +159,20 @@ Grafana 13.3.2 in namespace `monitoring`; ~300 MiB together):
   five Deployments at once and, with the HPA at 3, patient-service could not create its new pod ("exceeded
   quota", rollout past its deadline). Now 16 CPU / 10Gi (ADR 31). `kind-setup.sh` now waits for the API server
   after `colima start` (it failed with "Forbidden: unknown").
+
+**Phase 11.1, no Python** (owner does not read Python): `scripts/e2e-check.py` and `scripts/load-test.py` replaced by
+`scripts/e2e-check.sh` and `scripts/load-test.sh` (bash + curl + jq; parallel parts with background jobs and
+`wait`). Jenkins never used the Python files (it runs only `smoke-test.sh`), so the Jenkinsfile is unchanged.
+- `./scripts/e2e-check.sh http://dev.hospital.local`: **18/18** in 19 s (same checks as the Python version: flow
+  13, race 3 × (1 × 201 + 9 × 409), 6 × 201 → one appointment, 200=20 / 429=20). Failure paths: unknown group →
+  exit 2; prod down → "login priya failed: HTTP 503" and exit 1.
+- `./scripts/load-test.sh http://dev.hospital.local 90 2`: ~1,250 req/s, 200=13,353, 429=98,969, **0 × 000**.
+- **Found and fixed:** the first bash version got ~10,000 × status 000 after ~45 s. Cause (measured): every curl
+  process closed its connection first, so Docker's port-80 proxy inside the Colima VM closed its leg to the Kind
+  node first and kept those sockets in TIME_WAIT; TIME_WAIT in the VM hit ~32,760 within 24 s, the VM ran out of
+  ephemeral ports (32768–60999) and new connections got "Empty reply from server" (host) / exit 56 (inside the
+  VM). NGINX logged nothing (requests never reached it); conntrack was at 39k of 262k. Fix: `Connection: close`
+  (server closes first): TIME_WAIT in the VM stayed ~500. The Python client had sent that header implicitly.
 
 **Not verified yet:** Pushing to Docker Hub (`LOCAL_ONLY=false`) needs the owner's
 `dockerhub` credential and has not run. No image has been pushed to Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
@@ -208,7 +222,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 - Phase-8 files: `kind/kind-cluster.yaml`; `k8s/platform/{base,dev,prod}` (admin, once: namespace, quota,
   limitrange, jenkins-deployer RBAC + token); `k8s/base` (workloads, generated `hospital-config` + `mysql-init`
   ConfigMaps); `k8s/overlays/{dev,prod}`; `k8s/secrets.example.yaml`; scripts `kind-setup.sh`,
-  `k8s-create-secrets.sh <ns>`, `k8s-deployer-kubeconfig.sh <file> [--internal]`, `e2e-check.py`.
+  `k8s-create-secrets.sh <ns>`, `k8s-deployer-kubeconfig.sh <file> [--internal]`, `e2e-check.sh [base-url] [group]`.
 - Phase-9 files: `Jenkinsfile`; `jenkins/{Dockerfile,plugins.txt,casc.yaml,docker-compose.yml}`; scripts
   `jenkins-setup.sh [--offline]`, `sonarqube-setup.sh`, `smoke-test.sh <base-url> [host-header]`; `.trivyignore`.
   Git-ignored: `jenkins/secrets/` (jenkins-admin-password, jenkins-kubeconfig, sonarqube-token,
@@ -219,7 +233,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 - URLs: Jenkins http://localhost:8090 (admin), SonarQube http://localhost:9000 (admin, password in jenkins/secrets).
 - Phase-10 files: `monitoring/` (kustomization, `prometheus/prometheus.yml` + rbac + deployment,
   `kube-state-metrics/`, `grafana/` datasource, dashboard provider, `dashboards/hospital-overview.json` (generated
-  once, edit the JSON directly), `ingress.yaml`), `scripts/monitoring-setup.sh`, `scripts/load-test.py`.
+  once, edit the JSON directly), `ingress.yaml`), `scripts/monitoring-setup.sh`, `scripts/load-test.sh [base-url] [seconds] [workers-per-user]`.
   UIs: http://grafana.hospital.local (admin; password:
   `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d`) and
   http://prometheus.hospital.local; both hosts need `127.0.0.1` lines in `/etc/hosts` (owner, sudo).
@@ -257,7 +271,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     unprivileged processes bind ports < 1024. The user ran `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`
     and Colima was restarted: `http://127.0.0.1/` now reaches the Ingress (e2e 18/18 via port 80). Persisted in
     `/etc/sysctl.d/99-unprivileged-ports.conf`; `/etc/hosts` has `127.0.0.1 hospital.local dev.hospital.local`.
-    `BASE=http://dev.hospital.local python3 scripts/e2e-check.py flow` → 13/13 (no Host header needed).
+    `./scripts/e2e-check.sh http://dev.hospital.local flow` → 13/13 (no Host header needed).
 13. **prod admin (fixed 2026-11-29, ADR 27):** auth-service creates the first ADMIN from the optional Secret
     `hospital-admin` (`scripts/k8s-create-secrets.sh` generates it; password:
     `kubectl -n hospital-prod get secret hospital-admin -o jsonpath='{.data.BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d`).
@@ -289,6 +303,10 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 21. The gateway answers **500** (not 502/503 ProblemDetail) when a route's backend is unreachable (seen in the
     rollback test: login with auth-service on a wrong port). Worth a gateway error handler later.
 22. Docker Hub push path (`LOCAL_ONLY=false`) is written but untested (needs the owner's token).
+23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
+    first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
+    "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
+    `Connection: close` or keep-alive (phase 11.1 finding, fixed in `scripts/load-test.sh`).
 
 ## Lessons from the Mac checks (useful on Linux too)
 
@@ -304,18 +322,15 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   granted"); fixed by `git credential reject` for github.com and logging in again. Test a token with
   `curl -H "Authorization: Bearer …" https://api.github.com/repos/<owner>/<repo>` instead.
 
-## State when the session stopped (2026-11-30, end of phase 10)
+## State when the session stopped (2026-11-30, phase 11.1)
 
-- Git: everything committed; push status in `git status`.
-- Colima running (6 CPU / 8 GB), Kind `kind-cluster`: hospital-dev runs the `:local` images built for phase 10
-  (not via Jenkins; the next Jenkins build replaces them with `<sha>-<build>` tags), hospital-prod scaled to 0,
-  monitoring running. Jenkins and SonarQube stopped.
-## Next steps: phase 11 (Documentation)
+- Git: `main` has the 11.1 commit (bash scripts), not pushed yet. The phase-11 learning guide lives on the LOCAL
+  branch `study-guide` (never pushed, owner's decision); its first commit `docs/PHASE-11-REQUIREMENTS.md` holds the
+  owner's full revised phase-11 brief. Read that file before continuing phase 11.
+- Colima running, Kind `kind-cluster`: hospital-dev on `:local` images, hospital-prod at 0, monitoring running.
+## Next steps: phase 11 (revised brief)
 
-1. `colima start`; `./scripts/kind-setup.sh`; `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop.
-2. Write docs 00–11, 13, 14 as the brief lists them (`hospital-appointment-claude-code-prompt.md`, section
-   "Documentation"): each guide with "what and why", prerequisites, numbered commands with expected output,
-   verification, at least 5 real errors and fixes (use the issues and "Found and fixed" items in this file), and
-   teardown/RAM notes. docs/12 exists (ADRs 1–31). docs/14 CV bullets: only what is implemented and verified here.
-3. Walk through 01 → 09 on this machine as the brief asks, fix what the docs get wrong.
-4. Commit (`docs: …`), update this file, summarise.
+The original phase-11 doc list (brief section "Documentation") is replaced by the owner's revised brief, saved as
+`docs/PHASE-11-REQUIREMENTS.md` on the local branch `study-guide`. Order: 11.1 (done, Python → bash) → 11.2 write
+the guide on `study-guide`, one commit per file → 11.3 tear everything down (ask the owner first: it deletes
+`kind-cluster`) and rebuild by hand following Track B only → 11.4 finish (push `main` only).

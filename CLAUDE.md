@@ -54,9 +54,10 @@ SHA-256 pinned). Containers checked with `mysql:8.4` and `redis:7.4-alpine`.
 
 CI: `./scripts/jenkins-setup.sh [--offline]` (Jenkins http://localhost:8090), `./scripts/sonarqube-setup.sh`
 (http://localhost:9000, stop it when done), `./scripts/smoke-test.sh http://dev.hospital.local`,
-`python3 scripts/e2e-check.py`. The manual prod approval in Jenkins is the owner's click, never automated.
+`./scripts/e2e-check.sh http://dev.hospital.local`. The manual prod approval in Jenkins is the owner's click, never automated.
 Monitoring: `./scripts/monitoring-setup.sh` (Grafana http://grafana.hospital.local, Prometheus
-http://prometheus.hospital.local), load: `python3 scripts/load-test.py`. In zsh write `"${s}:local"`, never
+http://prometheus.hospital.local), load: `./scripts/load-test.sh`. No Python anywhere: the owner
+does not read Python, so scripts are bash + curl + jq. In zsh write `"${s}:local"`, never
 `"$s:local"` (`:l` is a zsh modifier and silently lowercases/truncates the image name).
 
 Swagger UI for everything: `http://localhost:8080/swagger-ui.html`. Postman: `postman/`. Demo users: README.
