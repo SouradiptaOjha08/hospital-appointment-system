@@ -1,7 +1,7 @@
 # PROGRESS
 
-Last updated: 2026-11-30, end of phase 10. Branch `main`.
-Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (read `CLAUDE.md` too, then run
+Last updated: 2026-12-01, phase 11.2 done (guide written), 11.3 not started. Branch `main`.
+Start a new session with: **"Read PROGRESS.md and continue from phase 11.3"** (read `CLAUDE.md` too, then run
 `./mvnw clean verify` before writing anything new).
 
 ## Phases
@@ -18,7 +18,7 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (rea
 | 8 | Kubernetes (Kind + Kustomize) | ✅ | `feat(k8s)` commit, see `git log` |
 | 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ✅ | `ci:` commit, see `git log` |
 | 10 | Monitoring (Prometheus, Grafana) | ✅ | `feat(monitoring)` commit, see `git log` |
-| 11 | Documentation: revised brief (learning guide + manual deployment), see below | 🔄 in progress: 11.1 done | 11.1: `refactor(scripts)` |
+| 11 | Documentation: revised brief (learning guide + manual deployment), see below | 🔄 11.1 + 11.2 done; 11.3 waiting for the owner | 11.1: `refactor(scripts)`; 11.2: 39 `docs:` commits on local branch `study-guide` |
 
 ## What was verified, and how
 
@@ -255,7 +255,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 4. **No refresh tokens / revocation**: a JWT is valid until it expires (60 min).
 5. **No Testcontainers**: MySQL-specific behaviour is only checked manually / in Compose (ADR 19).
 6. **Boot 3.5 is past free OSS support**: Trivy may flag CVEs; override versions in the parent POM (ADR 5).
-7. Docs 00–11, 13, 14 are not written yet (phase 11).
+7. (DONE 2026-12-01) The phase-11 guide is written: 39 files on the local branch `study-guide` (never pushed).
 8. Gateway on macOS logs one harmless `MacOSDnsServerAddressStreamProvider` ERROR at startup (Netty native DNS
    resolver missing); does not occur on Linux (checked: zero ERROR lines in all five containers).
 9. **Colima DNS is flaky right after the VM starts:** two pulls/builds failed with
@@ -395,15 +395,31 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   granted"); fixed by `git credential reject` for github.com and logging in again. Test a token with
   `curl -H "Authorization: Bearer …" https://api.github.com/repos/<owner>/<repo>` instead.
 
-## State when the session stopped (2026-11-30, phase 11.1)
+## State when the session stopped (2026-12-01, phase 11.2 done)
 
-- Git: `main` has the 11.1 commit (bash scripts), not pushed yet. The phase-11 learning guide lives on the LOCAL
-  branch `study-guide` (never pushed, owner's decision); its first commit `docs/PHASE-11-REQUIREMENTS.md` holds the
-  owner's full revised phase-11 brief. Read that file before continuing phase 11.
-- Colima running, Kind `kind-cluster`: hospital-dev on `:local` images, hospital-prod at 0, monitoring running.
-## Next steps: phase 11 (revised brief)
+- Git: `main` pushed (`e6c8f80` + this update). The learning guide is on the LOCAL branch `study-guide` (never push
+  it, owner's decision): `docs/README.md` (index + 10-day plan), `docs/system-design/` A01–A11, `docs/build/` B01–B20,
+  `docs/interview/` C01–C08, one `docs:` commit per file; `docs/PHASE-11-REQUIREMENTS.md` there holds the full brief.
+  `study-guide` merges `main` regularly (it contains every PROGRESS update).
+- Every Track B output was captured on this machine. Experiments used throwaway copies (namespace `hospital-manual`,
+  Jenkins on :8091, SonarQube on :9091, git worktrees), all deleted afterwards; dev matches Git (`kubectl diff -k` →
+  exit 0), smoke test and `e2e-check.sh` (18/18) pass, `./mvnw clean verify` green (235 tests).
+- Not captured yet (filled in during 11.3): `kind create cluster` and the ingress/metrics-server install output
+  (B08), the full-teardown outputs (B20 §4).
+- Found while documenting, recorded above, **not fixed** (owner decides): issues 27–31, 32 (SonarQube S5850 ×4 in
+  `slug()`; fix with `StringUtils` verified in a worktree), 33 (Trivy exit code 1 = findings or error; proposal
+  `--exit-code 3`), 34 (5 HIGH Jackson CVEs; bump to 2.21.7 verified: 0 findings, tests green).
+- Environment: Colima running; Kind `kind-cluster` with hospital-dev on `:local` images (now built from current
+  `main`), hospital-prod at 0, monitoring running; Jenkins/SonarQube (`hospital-ci`) stopped, volumes kept.
+  On 2026-12-01 `~/.m2/repository` had been emptied (rebuilt online since); Colima had been stopped once.
 
-The original phase-11 doc list (brief section "Documentation") is replaced by the owner's revised brief, saved as
-`docs/PHASE-11-REQUIREMENTS.md` on the local branch `study-guide`. Order: 11.1 (done, Python → bash) → 11.2 write
-the guide on `study-guide`, one commit per file → 11.3 tear everything down (ask the owner first: it deletes
-`kind-cluster`) and rebuild by hand following Track B only → 11.4 finish (push `main` only).
+## Next steps
+
+1. **11.3 — prove the guide works (owner wants to understand it before deciding):** tear down the Kind cluster
+   (deletes dev/prod data), Compose stack, Jenkins/SonarQube/monitoring containers **and their volumes**, local
+   images; rebuild by following Track B literally without `scripts/`; fix every step whose output differs; write
+   click paths + CLI checks for UI steps; run every C06 drill; report verified docs, UI steps for the owner, and any
+   code/config changes. Ask the owner again right before the teardown (memory note: keep data until the project ends).
+2. **11.4 — finish:** PROGRESS + README links, push `main` only, summary, "15 things to master", self-practice
+   checklist.
+3. Owner decisions pending: apply the fixes for issues 32/33/34 (and 27/29/30/31) on `main`?
