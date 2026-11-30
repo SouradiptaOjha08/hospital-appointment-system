@@ -348,6 +348,12 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `GlobalExceptionHandler` has no mapping for "database unreachable" (`CannotCreateTransactionException`,
     `DataAccessResourceFailureException`), so the catch-all answers 500. Fix if wanted: map those to 503 +
     `Retry-After` like other unavailable dependencies (ADR 14). Not fixed.
+30. **`/actuator/prometheus` of the gateway is public through the Ingress** (found while documenting A09:
+    `curl http://dev.hospital.local/actuator/prometheus` → 200, ~1,800 metric lines: routes, JVM, pools, versions).
+    It is `permitAll` in `GatewaySecurityConfig` so Prometheus can scrape it, but the Ingress forwards every path.
+    `/actuator/metrics` and `/env` are 401. Fix if wanted: an Ingress rule/annotation that blocks `/actuator/**`
+    except health from outside (Prometheus scrapes pods directly inside the cluster, so it does not need the
+    Ingress). Not fixed.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
