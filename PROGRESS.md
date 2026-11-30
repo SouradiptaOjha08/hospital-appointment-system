@@ -336,6 +336,12 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `Retry-After`, unlike every other error (ProblemDetail). Found while documenting A04 (30 parallel requests:
     20 × 200, 10 × 429 with `X-RateLimit-*` headers, `Content-Length: 0`). Not fixed; clients still get status +
     headers. Fix if wanted: a small gateway filter/handler that writes the ProblemDetail and `Retry-After: 1`.
+28. **Anonymous rate-limit bucket is shared on this laptop:** the gateway keys anonymous calls (login, register) by
+    the last `X-Forwarded-For` entry, which here is `172.18.0.1` (Docker network gateway): the client address is lost
+    at Docker's port mapping before NGINX sees it, so all anonymous clients share one 10/s bucket (Redis key
+    `request_rate_limiter.{auth-service.ip:172.18.0.1}.tokens`). Environment-specific; behind a cloud load balancer
+    that preserves the client IP (or proxy protocol / `use-forwarded-headers` on ingress-nginx) it is per client.
+    Found while documenting A06; not changed.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
