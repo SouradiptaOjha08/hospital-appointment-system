@@ -417,9 +417,9 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   to the `.pdf` files). Made with Brave headless + marked + Mermaid 11; wide diagrams get a landscape page, wide
   left-to-right flowcharts are drawn top-to-bottom (PDF only). The `.md` files were not changed. The PDFs do not
   update themselves: re-convert after editing the guide (the converter script lived in a temp folder and is gone).
-- Known guide bug: A02 §2's big `sequenceDiagram` contains `;` (`BEGIN; INSERT …; COMMIT`), which Mermaid reads as
-  a statement separator, so the diagram shows an error in Markdown viewers (fixed in the PDF only, by encoding `;` as
-  `#59;`). Fix on `study-guide` if wanted: replace `;` in that diagram's message texts with `,` or `#59;`.
+- (FIXED 2026-12-01, `study-guide` `86aaf72`) A02's two sequence diagrams contained `;`, which Mermaid reads as a
+  statement separator (error in Markdown viewers); replaced by `,` on lines 89 and 422, all four A02 diagrams parse with
+  Mermaid 11. The A02 PDF already rendered them (it encoded `;`), so it was not re-converted.
 - At 2026-12-01 ~04:00 Colima is **stopped** (stopped during a session break). Bring it back: `colima start`, then
   `./scripts/kind-setup.sh`, then wait (~3 min) or `kubectl -n hospital-dev rollout restart deploy` (B20 §3).
 
