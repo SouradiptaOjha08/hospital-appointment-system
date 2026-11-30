@@ -342,6 +342,12 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     `request_rate_limiter.{auth-service.ip:172.18.0.1}.tokens`). Environment-specific; behind a cloud load balancer
     that preserves the client IP (or proxy protocol / `use-forwarded-headers` on ingress-nginx) it is per client.
     Found while documenting A06; not changed.
+29. **A MySQL restart reaches clients as 500, not 503** (measured while documenting A08: `kubectl delete pod mysql-0`
+    with a probe every 0.5 s → 4 × 500, 1 timeout, 200 again after ~11 s; no data lost, no service restarted). The
+    services' readiness (period 5 s × 3 failures) is slower than MySQL's restart, so pods stay in the Service, and
+    `GlobalExceptionHandler` has no mapping for "database unreachable" (`CannotCreateTransactionException`,
+    `DataAccessResourceFailureException`), so the catch-all answers 500. Fix if wanted: map those to 503 +
+    `Retry-After` like other unavailable dependencies (ADR 14). Not fixed.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
