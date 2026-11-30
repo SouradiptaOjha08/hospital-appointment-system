@@ -18,6 +18,9 @@ if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
 fi
 k() { kubectl --context "$CONTEXT" "$@"; }
 
+# Right after `colima start` the API server needs a few seconds; kubectl would fail with "Forbidden: unknown".
+for _ in $(seq 1 60); do k get --raw /readyz >/dev/null 2>&1 && break; sleep 3; done
+
 # Multi-node Kind clusters can come back from a Docker/Colima restart with the node containers on different IPs.
 # The control-plane kubelet then still dials the API server at its OLD IP (now another node's), the node stays
 # NotReady and the Ingress on it stops answering. Point it at the container's DNS name, which survives restarts.

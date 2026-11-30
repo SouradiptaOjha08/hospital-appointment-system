@@ -1,6 +1,8 @@
 # Upper bound for everything in the namespace, so one environment cannot starve the laptop.
-# Sized for: 5 services (256Mi request / 512Mi limit) + 2 extra appointment-service pods from the HPA
-# + 1 surge pod during a rolling update + MySQL + Redis, with some headroom.
+# Sized for the worst normal moment: `kubectl apply -k` rolls all 5 services AT ONCE, so 5 surge pods
+# (maxSurge 1 each) exist next to the 5 running ones, plus 2 extra appointment-service pods from the HPA,
+# MySQL and Redis: limits 12 x 1 CPU + 2 + 0.5 = 14.5 CPU, 12 x 512Mi + 1Gi + 128Mi = ~7.2Gi.
+# (Phase 10: the first sizing assumed one surge pod at a time; a full rollout hit "exceeded quota".)
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -9,8 +11,8 @@ spec:
   hard:
     requests.cpu: "3"
     requests.memory: 4Gi
-    limits.cpu: "12"
-    limits.memory: 8Gi
+    limits.cpu: "16"
+    limits.memory: 10Gi
     pods: "20"
     persistentvolumeclaims: "2"
     services.loadbalancers: "0"   # only the Ingress is exposed
