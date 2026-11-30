@@ -1,0 +1,10 @@
+# Grafana provisioning: load every dashboard JSON from the mounted ConfigMap into the "Hospital" folder.
+apiVersion: 1
+providers:
+  - name: hospital
+    folder: Hospital
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false        # the JSON in Git is the source of truth
+    options:
+      path: /var/lib/grafana/dashboards

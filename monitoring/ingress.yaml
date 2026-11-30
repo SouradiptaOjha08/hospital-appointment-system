@@ -1,0 +1,22 @@
+# Grafana and Prometheus through the same NGINX Ingress as the application (add both hosts to /etc/hosts).
+# Prometheus has no login: fine on a laptop where the Ingress listens on 127.0.0.1 only (ADR 31).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring
+  namespace: monitoring
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: grafana.hospital.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: grafana, port: { name: http } } }
+    - host: prometheus.hospital.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: prometheus, port: { name: http } } }

@@ -1,0 +1,36 @@
+# Monitoring stack (Prometheus, kube-state-metrics, Grafana), applied by a cluster admin:
+#   ./scripts/monitoring-setup.sh        (creates the Grafana admin Secret, then kubectl apply -k monitoring)
+# No `namespace:` field on purpose: the discovery Roles live in hospital-dev / hospital-prod, everything else
+# in "monitoring", and each manifest says which.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs: { app.kubernetes.io/part-of: hospital-monitoring }
+
+resources:
+  - namespace.yaml
+  - prometheus/rbac.yaml
+  - prometheus/deployment.yaml
+  - kube-state-metrics/kube-state-metrics.yaml
+  - grafana/deployment.yaml
+  - ingress.yaml
+
+# Hash-suffixed ConfigMaps: editing prometheus.yml or the dashboard JSON rolls the pod that uses it.
+configMapGenerator:
+  - name: prometheus-config
+    namespace: monitoring
+    files:
+      - prometheus/prometheus.yml
+  - name: grafana-datasources
+    namespace: monitoring
+    files:
+      - grafana/datasources.yaml
+  - name: grafana-dashboard-providers
+    namespace: monitoring
+    files:
+      - grafana/dashboards.yaml
+  - name: grafana-dashboards
+    namespace: monitoring
+    files:
+      - grafana/dashboards/hospital-overview.json

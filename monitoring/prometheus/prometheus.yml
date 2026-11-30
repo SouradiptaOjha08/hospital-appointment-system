@@ -1,0 +1,38 @@
+# Prometheus scrape configuration (mounted from the generated ConfigMap prometheus-config).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # The five Spring Boot services in dev and prod, found through the Kubernetes API (no static list, so new
+  # pods from a rollout or the HPA are picked up automatically). Micrometer serves /actuator/prometheus.
+  - job_name: hospital-services
+    metrics_path: /actuator/prometheus
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [hospital-dev, hospital-prod]
+    relabel_configs:
+      # Only our services (label from k8s/base), only their port named "http" (one target per pod).
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+        regex: backend
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        regex: http
+        action: keep
+      # Labels the dashboard filters and groups by.
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+        target_label: service
+
+  # Pod restarts, HPA replicas, deployment status (kube-state-metrics turns API objects into metrics).
+  - job_name: kube-state-metrics
+    static_configs:
+      - targets: ["kube-state-metrics.monitoring.svc:8080"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

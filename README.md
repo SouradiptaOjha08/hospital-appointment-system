@@ -127,6 +127,20 @@ Jenkins at `http://localhost:8090` (user `admin`, password in `jenkins/secrets/j
 dev → smoke test → approval → prod, with automatic rollback. SonarQube (optional, ~2 GB RAM):
 `./scripts/sonarqube-setup.sh`.
 
+### Monitoring (Prometheus + Grafana)
+
+```bash
+./scripts/monitoring-setup.sh
+```
+
+```bash
+python3 scripts/load-test.py
+```
+
+Grafana at `http://grafana.hospital.local` (add `127.0.0.1 grafana.hospital.local prometheus.hospital.local` to
+`/etc/hosts`): dashboard "Hospital services" with request rate, error rate, p95 latency, JVM heap, pod restarts,
+CPU and the HPA's replicas. The load script makes appointment-service scale out and back.
+
 Run all tests and the 80 % coverage gate:
 
 ```bash
@@ -205,5 +219,5 @@ API collection: [`postman/`](postman/) (import the collection and one of the two
 
 ## Status
 
-Phases 1–9 (code, tests, API docs, Docker + Compose, Kubernetes, Jenkins CI/CD) are done; phases 10–11 (monitoring, guides) follow.
+Phases 1–10 (code, tests, API docs, Docker + Compose, Kubernetes, Jenkins CI/CD, monitoring) are done; phase 11 (guides) follows.
 See [PROGRESS.md](PROGRESS.md) for what was verified and how.

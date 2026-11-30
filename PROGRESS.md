@@ -1,7 +1,7 @@
 # PROGRESS
 
-Last updated: 2026-11-29, end of phase 9. Branch `main`.
-Start a new session with: **"Read PROGRESS.md and continue from phase 10"** (read `CLAUDE.md` too, then run
+Last updated: 2026-11-30, end of phase 10. Branch `main`.
+Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (read `CLAUDE.md` too, then run
 `./mvnw clean verify` before writing anything new).
 
 ## Phases
@@ -17,8 +17,8 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 10"** (rea
 | 7 | Docker + Docker Compose | ✅ | `feat(docker)` commit, see `git log` |
 | 8 | Kubernetes (Kind + Kustomize) | ✅ | `feat(k8s)` commit, see `git log` |
 | 9 | Jenkins (Sonar, Trivy, deploy, smoke, rollback) | ✅ | `ci:` commit, see `git log` |
-| 10 | Monitoring (Prometheus, Grafana) | ⏭ next | |
-| 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏳ (docs/12 already written) | |
+| 10 | Monitoring (Prometheus, Grafana) | ✅ | `feat(monitoring)` commit, see `git log` |
+| 11 | Documentation (docs 00–14) + walk-through of 01→09 | ⏭ next (docs/12 already written) | |
 
 ## What was verified, and how
 
@@ -142,7 +142,25 @@ committed working copy via `file:///repo`):
   prod approved on the owner's instruction, dev and prod both on `7939fba-7`, both readiness 200.
 - `./mvnw clean verify` on the host: 195 tests, green.
 
-**Not verified yet:** Prometheus/Grafana (phase 10). Pushing to Docker Hub (`LOCAL_ONLY=false`) needs the owner's
+**Phase 10, monitoring** (`./scripts/monitoring-setup.sh`: Prometheus v3.16.0, kube-state-metrics v2.20.0,
+Grafana 13.3.2 in namespace `monitoring`; ~300 MiB together):
+- Services now export request-latency histograms (`percentiles-histogram` for `http.server.requests`, 5 ms–10 s):
+  `./mvnw clean verify` green (195 tests); images rebuilt (`docker compose build`) and loaded into Kind as
+  `:local`, dev rolled out, smoke test passed, patient-service exposes 51 bucket series.
+- Prometheus targets: all dev pods `up` via pod discovery (prod at 0 → no targets), kube-state-metrics `up`.
+  Every dashboard query returned data (request rate, p95, heap, restarts, HPA replicas, CPU per pod).
+- Grafana (through the Ingress): health ok, anonymous API 401, datasource health "Successfully queried the
+  Prometheus API", dashboard "Hospital services" (11 panels) provisioned in folder "Hospital" and set as home.
+- **Load test** (`python3 scripts/load-test.py`, 8 demo users × 2 threads, 240 s through `http://dev.hospital.local`):
+  36,819 × 200 + 341,524 × 429 (gateway rate limiter, by design), 0 × 5xx, 0 connection errors. HPA: 1 → 3 within
+  20 s (CPU 854 % of the 50m dev request), p95 of appointment-service 113 ms at the peak → 15 ms once 3 pods
+  served it; after the load CPU 6 %, back to 1 pod after ~2 min (stabilization window 120 s).
+- **Found and fixed:** the ResourceQuota (`limits.cpu` 12) was sized for one surge pod; a full `apply -k` rolls
+  five Deployments at once and, with the HPA at 3, patient-service could not create its new pod ("exceeded
+  quota", rollout past its deadline). Now 16 CPU / 10Gi (ADR 31). `kind-setup.sh` now waits for the API server
+  after `colima start` (it failed with "Forbidden: unknown").
+
+**Not verified yet:** Pushing to Docker Hub (`LOCAL_ONLY=false`) needs the owner's
 `dockerhub` credential and has not run. No image has been pushed to Docker Hub yet (images are `hospital/<service>:local`; Compose: `IMAGE_REGISTRY`/`IMAGE_TAG` in `.env`; k8s: the
 `images:` block in each overlay).
 
@@ -199,6 +217,13 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   access token). Job parameters: RUN_SONAR (false), LOCAL_ONLY (true), DOCKERHUB_NAMESPACE. Image tag
   `<short-sha>-<build>`; Docker Hub repos `<namespace>/hospital-<service>`.
 - URLs: Jenkins http://localhost:8090 (admin), SonarQube http://localhost:9000 (admin, password in jenkins/secrets).
+- Phase-10 files: `monitoring/` (kustomization, `prometheus/prometheus.yml` + rbac + deployment,
+  `kube-state-metrics/`, `grafana/` datasource, dashboard provider, `dashboards/hospital-overview.json` (generated
+  once, edit the JSON directly), `ingress.yaml`), `scripts/monitoring-setup.sh`, `scripts/load-test.py`.
+  UIs: http://grafana.hospital.local (admin; password:
+  `kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d`) and
+  http://prometheus.hospital.local; both hosts need `127.0.0.1` lines in `/etc/hosts` (owner, sudo).
+  Free RAM: `kubectl -n monitoring scale deploy --all --replicas=0`.
 - k8s resources: Spring services 100m/256Mi request (dev overlay: 50m), 1 CPU/512Mi limit; MySQL 200m/512Mi →
   2/1Gi, PVC 2Gi (prod 5Gi); Redis 50m/64Mi → 500m/128Mi. Hosts: prod `hospital.local`, dev `dev.hospital.local`.
 - Scale an environment to 0 and back (appointment-service has no `replicas` field, and the HPA does nothing at 0,
@@ -240,7 +265,7 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     one confirmed appointment from the check above. A phase-9 prod smoke test can create its own data the same way.
 14. ingress-nginx is retired (final release v1.15.1, March 2026, no further security fixes); Gateway API is the
     successor (ADR 26).
-15. HPA in dev reacts to JVM warm-up: with the dev CPU request of 50m the 70 % target is 35m, which JIT/startup can
+15. HPA in dev reacts to JVM warm-up (seen again in phase 10 after every rollout; scales back after ~2 min): with the dev CPU request of 50m the 70 % target is 35m, which JIT/startup can
     exceed briefly (it scaled to 3 once right after the first install, then back). Prod uses 100m.
 16. PDBs with 1 replica show "allowed disruptions 0": a `kubectl drain` waits until a second pod exists. Intended
     (documented in the manifest); use 2+ replicas on a real cluster.
@@ -279,24 +304,18 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
   granted"); fixed by `git credential reject` for github.com and logging in again. Test a token with
   `curl -H "Authorization: Bearer …" https://api.github.com/repos/<owner>/<repo>` instead.
 
-## State when the session stopped (2026-11-29, ~13:45 IST)
+## State when the session stopped (2026-11-30, end of phase 10)
 
-- Git: `origin/main` = `4c6b732`; local `main` is 1 commit ahead (`docs: lesson about tokens in git URLs…`):
-  push it first (`git push origin main`).
-- Colima running (6 CPU / 8 GB). Kind `kind-cluster`: hospital-dev runs `7939fba-7` (1 replica each),
-  hospital-prod scaled to 0 (data kept on its PVC; the next Jenkins prod deploy scales it back up).
-- Jenkins (`hospital-ci-jenkins-1`, http://localhost:8090) running in GitHub mode with the `github` token;
-  SonarQube stopped. Jenkins build 5 may still show "waiting for approval": abort it, it deploys nothing.
-- To free RAM before phase 10: `docker compose -f jenkins/docker-compose.yml stop jenkins`.
+- Git: everything committed; push status in `git status`.
+- Colima running (6 CPU / 8 GB), Kind `kind-cluster`: hospital-dev runs the `:local` images built for phase 10
+  (not via Jenkins; the next Jenkins build replaces them with `<sha>-<build>` tags), hospital-prod scaled to 0,
+  monitoring running. Jenkins and SonarQube stopped.
+## Next steps: phase 11 (Documentation)
 
-## Next steps: phase 10 (Monitoring)
-
-1. `colima start`; `./scripts/kind-setup.sh`; `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop;
-   `docker compose -f jenkins/docker-compose.yml up -d jenkins` (SonarQube stays off).
-2. Follow the brief: Prometheus scraping `/actuator/prometheus` (tag `application=<service>`), Grafana with a
-   dashboard, a simple load script, watch metrics and the HPA react. Stay within the RAM budget (stop Jenkins or
-   scale `hospital-prod` to 0 while testing).
-3. Commit (`feat(monitoring): …`), update this file, summarise, wait for "go ahead".
-
-Phase 11 (docs 00–14 + walk-through) follows the original prompt.
-
+1. `colima start`; `./scripts/kind-setup.sh`; `kubectl -n hospital-dev rollout restart deploy` if pods crash-loop.
+2. Write docs 00–11, 13, 14 as the brief lists them (`hospital-appointment-claude-code-prompt.md`, section
+   "Documentation"): each guide with "what and why", prerequisites, numbered commands with expected output,
+   verification, at least 5 real errors and fixes (use the issues and "Found and fixed" items in this file), and
+   teardown/RAM notes. docs/12 exists (ADRs 1–31). docs/14 CV bullets: only what is implemented and verified here.
+3. Walk through 01 → 09 on this machine as the brief asks, fix what the docs get wrong.
+4. Commit (`docs: …`), update this file, summarise.
