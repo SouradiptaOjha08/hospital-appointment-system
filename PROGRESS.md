@@ -412,6 +412,16 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
 - Environment: Colima running; Kind `kind-cluster` with hospital-dev on `:local` images (now built from current
   `main`), hospital-prod at 0, monitoring running; Jenkins/SonarQube (`hospital-ci`) stopped, volumes kept.
   On 2026-12-01 `~/.m2/repository` had been emptied (rebuilt online since); Colima had been stopped once.
+- PDF copies of the guide (2026-12-01): all 42 `docs/**/*.md` files of `study-guide` as A4 PDFs in
+  `/home/puchku/intelli_j_projects/hospital-study-guide-pdf/` (outside the repo, same folder layout; `.md` links point
+  to the `.pdf` files). Made with Brave headless + marked + Mermaid 11; wide diagrams get a landscape page, wide
+  left-to-right flowcharts are drawn top-to-bottom (PDF only). The `.md` files were not changed. The PDFs do not
+  update themselves: re-convert after editing the guide (the converter script lived in a temp folder and is gone).
+- Known guide bug: A02 §2's big `sequenceDiagram` contains `;` (`BEGIN; INSERT …; COMMIT`), which Mermaid reads as
+  a statement separator, so the diagram shows an error in Markdown viewers (fixed in the PDF only, by encoding `;` as
+  `#59;`). Fix on `study-guide` if wanted: replace `;` in that diagram's message texts with `,` or `#59;`.
+- At 2026-12-01 ~04:00 Colima is **stopped** (stopped during a session break). Bring it back: `colima start`, then
+  `./scripts/kind-setup.sh`, then wait (~3 min) or `kubectl -n hospital-dev rollout restart deploy` (B20 §3).
 
 ## Next steps
 
