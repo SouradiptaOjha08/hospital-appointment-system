@@ -359,6 +359,13 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     unless `spring.cache.redis.enable-statistics: true`, so after three `GET /api/doctors/1` calls (200, served from
     Redis) the counters stay `0.0`. The dashboard has no cache panel, so nothing shows wrong numbers today. Fix if
     wanted: set the property in doctor-service `application.yml` and add a hit-ratio panel. Not fixed.
+32. **New SonarQube findings since the phase-9 review** (found while documenting B14, analysis of `main` on a
+    throwaway SonarQube 26.11, 2026-12-01): 4 × `java:S5850` (regex `(^-|-$)` in the four `GlobalExceptionHandler.slug()`
+    methods added by the issue 25/26 fix), 1 × `java:S8786` (super-linear regex in `PatientFlowIntegrationTest.idOf`,
+    test code), 1 × `java:S1845` (`PatientRequest.PHONE` vs `phone`). Reliability rating D (4.0) because of them; the
+    first-analysis quality gate is still OK (it judges new code only). Verified fix, not applied: replacing the second
+    `replaceAll` with `StringUtils.trimLeadingCharacter/trimTrailingCharacter` closes the 4 S5850 (a regex `^-+`/`-+$`
+    instead traded them for 4 × S8786 and turned the gate red); `./mvnw clean verify` green, gate OK, bugs 6 -> 2.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
