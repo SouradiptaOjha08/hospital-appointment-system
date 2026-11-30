@@ -366,6 +366,16 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     first-analysis quality gate is still OK (it judges new code only). Verified fix, not applied: replacing the second
     `replaceAll` with `StringUtils.trimLeadingCharacter/trimTrailingCharacter` closes the 4 S5850 (a regex `^-+`/`-+$`
     instead traded them for 4 × S8786 and turned the gate red); `./mvnw clean verify` green, gate OK, bugs 6 -> 2.
+33. **The Jenkinsfile cannot tell "vulnerable" from "Trivy failed"** (found while documenting B15): the Trivy stage
+    treats exit code 1 as "CRITICAL findings" (`--exit-code 1`), but Trivy also exits 1 on its own fatal errors
+    (measured: `--timeout 1s` -> 1, a missing image -> 1; a first run with the default 5 min timeout died while
+    downloading the Java DB). Such a failure is reported as "vulnerable" and then `cat trivy-<svc>.txt` fails on a
+    missing report, hiding the real error. Fix if wanted: `--exit-code 3` and treat 3 as vulnerable, anything else
+    non-zero as "could not scan". Not fixed.
+34. **HIGH CVEs pass the pipeline unnoticed** (B15): the gate is CRITICAL-only. `auth-service:local` has 5 HIGH
+    (CVSS 7.5) in jackson-core/-databind 2.21.4, fixed in 2.21.7. Verified in a throwaway worktree:
+    `<jackson-bom.version>2.21.7</jackson-bom.version>` in the parent POM -> 0 HIGH/CRITICAL in the rebuilt image,
+    `./mvnw clean verify` green. Not applied (owner decides); consider a non-blocking HIGH report in the pipeline.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use
