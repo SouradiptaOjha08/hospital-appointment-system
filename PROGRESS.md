@@ -22,7 +22,7 @@ Start a new session with: **"Read PROGRESS.md and continue from phase 11"** (rea
 
 ## What was verified, and how
 
-**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 223 tests:
+**Automated: `./mvnw clean verify`** (JDK 21, Maven 3.9.16 via wrapper), all green, 235 tests:
 
 | Module | Tests | Line coverage (gate 80 %) |
 |---|---|---|
@@ -321,6 +321,17 @@ Profiles: `local` (default; H2 + seed), `test` (H2, no seed), `docker` (MySQL + 
     unreachable JWKS); with the fix removed the cache test fails and the 503 test errors with the original
     `AuthenticationServiceException`. Remaining trade-offs in ADR 32 (unknown `kid` empties the cache; a pod
     started during an auth outage has no keys and answers 503).
+25. **(FIXED 2026-11-30, not deployed yet)** `max-page-size: 100` was silently ignored in patient-, doctor- and
+    appointment-service (found while documenting A04: `size=500` returned 500 rows, `size=5000` was cut at Spring's
+    default 2000). Cause: `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` in `WebConfig` registers
+    its own pageable resolver, so Spring Boot's auto-configuration (which reads `spring.data.web.pageable.*`)
+    backs off. Fix: `WebConfig` deleted, `spring.data.web.pageable.serialization-mode: via-dto` set in each
+    `application.yml` (same JSON shape); test `ApiConventionsTest.pageSizeIsCappedAt100AndThePageShapeIsStable`.
+26. **(FIXED 2026-11-30, not deployed yet)** Errors raised by Spring itself (unreadable JSON, wrong method, wrong
+    content type) had `"type":"about:blank"` instead of `https://hospital.local/problems/...`. Fix in each
+    `GlobalExceptionHandler.createResponseEntity` (auth, patient, doctor, appointment): about:blank becomes
+    `.../problems/<reason-phrase-slug>` (e.g. `bad-request`, `method-not-allowed`); tests `ApiConventionsTest`.
+    `./mvnw clean verify`: 235 tests green.
 23. **Load generators through Kind's port mapping:** a client that opens a new connection per request and closes it
     first exhausts the Colima VM's ephemeral ports via Docker's port proxy (TIME_WAIT); symptoms: status 000 /
     "Empty reply from server" after ~25–45 s at ~1,000 new connections/s, nothing in the NGINX logs. Use

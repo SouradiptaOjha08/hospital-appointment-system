@@ -24,7 +24,11 @@ spring:
   data:
     web:
       pageable:
-        max-page-size: 100
+        max-page-size: 100   # a client cannot ask for 1,000,000 rows in one page
+        # Page<T> as {"content":[...],"page":{"size","number","totalElements","totalPages"}}: a stable JSON shape
+        # instead of Spring's internal PageImpl. Set HERE, not with @EnableSpringDataWebSupport: that annotation
+        # makes Spring Boot skip its own pageable setup, and max-page-size was silently ignored (PROGRESS issue 25).
+        serialization-mode: via-dto
   cloud:
     openfeign:
       client:
